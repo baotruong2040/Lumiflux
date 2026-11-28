@@ -12,8 +12,9 @@
   - **Integration test:** repository và `MessageService` chạy trên PostgreSQL/Redis thật bằng `testcontainers-go` (hoặc compose dev).
   - **Hub:** bốn tình huống ở mục 2.6, `BenchmarkFanout` với 1.000 và 10.000 client giả (một goroutine drain `send`), và `net/http/pprof` để xem số goroutine.
 - **Frontend (React + TypeScript):**
-  - `npm run build` (`tsc` + `vite build`): Đảm bảo không có lỗi kiểu dữ liệu TypeScript.
-  - Kiểm thử tích hợp thủ công song song trên **Trình duyệt (Chrome/Firefox)** và **Cửa sổ Desktop (Tauri 2)**.
+  - `npm run lint` (`oxlint`), `npm test` (chạy 4 suite kiểm thử tự động trong `discord-clone-app/tests/`), và `npm run build` (`tsc` + `vite build`).
+  - Kiểm thử tích hợp song song trên **Trình duyệt (Chrome)** và **Cửa sổ Desktop (Tauri 2)**.
+- **Kịch bản kiểm thử hệ thống chi tiết (E2E Scenarios `SYS-01`..`SYS-05` & báo cáo tổng hợp):** Xem thêm [system_test_scenarios.md](system_test_scenarios.md).
 
 ---
 

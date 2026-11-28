@@ -41,5 +41,7 @@ jobs:
         run: npm ci
       - name: Lint (oxlint)
         run: npm run lint
+      - name: Run frontend tests
+        run: npm test
       - name: Typecheck and Vite build
         run: npm run build
