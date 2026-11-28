@@ -1,32 +1,49 @@
-# React + TypeScript + Vite
+# Lumiflux App (Web & Tauri 2 Desktop)
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+**English** | [Root README (EN)](../README.md) | [Tài liệu gốc (VI)](../README.vi.md)
 
-Currently, two official plugins are available:
+Cross-platform client for **Lumiflux**, built with **React 19, TypeScript, Vite, TanStack Query, Zustand, Zod, and Tauri 2**. Both the browser build and desktop app share 100% of API, WebSocket (`GatewayClient`), state, and UI code.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+---
 
-## React Compiler
+## Stack & Structure
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```text
+discord-clone-app/
+├── src/
+│   ├── app/          # Root providers and route guards
+│   ├── core/         # httpClient (single-flight 401 refresh), GatewayClient (Zod + RESYNC), StorageAdapter
+│   ├── features/     # auth, workspace (guilds/channels/members), chat, realtime
+│   ├── theme/        # tokens.css (WCAG AA dark theme variables)
+│   └── styles/       # global.css
+├── src-tauri/        # Tauri 2 Rust shell, capabilities, and CSP config
+├── scripts/          # run-tests.mjs (bundles tests via Rolldown and runs node:test)
+└── tests/            # Automated unit & WCAG AA contrast suites
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+---
+
+## Environment Setup
+
+Create `.env.development` in `discord-clone-app/`:
+
+```env
+VITE_API_URL=http://localhost:8080
+VITE_WS_URL=ws://localhost:8080
+```
+
+Make sure the Go backend (`discord-clone-api`) is running before logging in or connecting to WebSocket.
+
+---
+
+## Scripts
+
+```bash
+npm install        # Install dependencies
+npm run dev        # Start Vite web dev server (http://127.0.0.1:5173)
+npm run lint       # Run oxlint across src/, tests/, and scripts/
+npm test           # Run frontend unit & WCAG contrast tests
+npm run build      # Typecheck (tsc -b) and build production bundle (dist/)
+npx tauri dev      # Launch Tauri 2 desktop window in dev mode
+npx tauri build    # Package Tauri 2 desktop installers
+```
