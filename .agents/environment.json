@@ -1,0 +1,3 @@
+{
+  "install": "set -euo pipefail; (cd discord-clone-api && go mod download); command -v migrate >/dev/null 2>&1 || go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@latest; [ -f discord-clone-api/deployments/.env ] || cp discord-clone-api/deployments/.env.example discord-clone-api/deployments/.env; (cd discord-clone-app && npm ci --no-audit --no-fund); [ -f discord-clone-app/.env.development ] || printf 'VITE_API_URL=http://localhost:8080\\nVITE_WS_URL=ws://localhost:8080\\n' > discord-clone-app/.env.development"
+}
