@@ -1,5 +1,7 @@
+import type { RefObject } from 'react'
 import type { Channel, Guild, GuildMember, GuildRole, User } from '../../../core/api'
 import { gatewayClient } from '../../../core/gateway'
+import type { GatewayConnectionStatus } from '../../../core/gateway'
 import { MessageComposer } from '../../chat/components/MessageComposer'
 import { MessageList } from '../../chat/components/MessageList'
 import '../../chat/components/ChatStyles.css'
@@ -7,7 +9,17 @@ import { useChannelMessages } from '../../chat/hooks/useChannelMessages'
 import { formatTypingText, useTypingStore } from '../../realtime/typingStore'
 import type { TypingEntry } from '../../realtime/typingStore'
 import { getInitials } from '../utils/workspaceHelpers'
-import { HashIcon, PlusIcon, UserPlusIcon, UsersIcon } from './Icons'
+import {
+  AlertCircleIcon,
+  CloseIcon,
+  HashIcon,
+  MenuIcon,
+  PanelLeftIcon,
+  PlusIcon,
+  RefreshIcon,
+  UserPlusIcon,
+  UsersIcon,
+} from './Icons'
 
 const EMPTY_TYPING_ENTRIES: TypingEntry[] = []
 
@@ -18,9 +30,24 @@ export interface ChatAreaProps {
   role: GuildRole | null
   members: GuildMember[]
   isLoadingGuilds: boolean
+  guildsError: boolean
+  onRetryGuilds: () => void
   isLoadingMembers: boolean
-  showMembers: boolean
+  membersError: boolean
+  onRetryMembers: () => void
+  gatewayStatus: GatewayConnectionStatus
+  isMobileNavViewport: boolean
+  isWideDesktop: boolean
+  sidebarCollapsed: boolean
+  mobileNavOpen: boolean
+  isMembersVisible: boolean
+  mobileNavTriggerRef: RefObject<HTMLButtonElement | null>
+  membersTriggerRef: RefObject<HTMLButtonElement | null>
+  composerInputRef: RefObject<HTMLTextAreaElement | null>
+  onToggleSidebar: () => void
+  onToggleMobileNav: () => void
   onToggleMembers: () => void
+  onCloseMembersDrawer: () => void
   onOpenCreateServer: () => void
   onOpenJoinServer: () => void
   onOpenInvite: () => void
@@ -41,9 +68,24 @@ export function ChatArea({
   role,
   members,
   isLoadingGuilds,
+  guildsError,
+  onRetryGuilds,
   isLoadingMembers,
-  showMembers,
+  membersError,
+  onRetryMembers,
+  gatewayStatus,
+  isMobileNavViewport,
+  isWideDesktop,
+  sidebarCollapsed,
+  mobileNavOpen,
+  isMembersVisible,
+  mobileNavTriggerRef,
+  membersTriggerRef,
+  composerInputRef,
+  onToggleSidebar,
+  onToggleMobileNav,
   onToggleMembers,
+  onCloseMembersDrawer,
   onOpenCreateServer,
   onOpenJoinServer,
   onOpenInvite,
@@ -71,6 +113,8 @@ export function ChatArea({
             <img
               src={member.user.avatarUrl}
               alt={member.user.displayName}
+              width={34}
+              height={34}
               className="ws-user-avatar-img"
             />
           ) : (
@@ -94,38 +138,167 @@ export function ChatArea({
     )
   }
 
+  function renderMemberContent() {
+    if (isLoadingMembers) {
+      return (
+        <div className="ws-channel-skeleton-group" role="status" aria-live="polite">
+          <span className="sr-only">Đang tải danh sách thành viên...</span>
+          <div className="ws-skeleton-row" />
+          <div className="ws-skeleton-row ws-skeleton-row-short" />
+          <div className="ws-skeleton-row" />
+        </div>
+      )
+    }
+
+    if (membersError) {
+      return (
+        <div className="ws-sidebar-error" role="alert">
+          <div className="ws-sidebar-error-msg">
+            <AlertCircleIcon width={15} height={15} />
+            <span>Không tải được danh sách thành viên.</span>
+          </div>
+          <button type="button" className="ws-sidebar-retry-btn" onClick={onRetryMembers}>
+            <RefreshIcon width={14} height={14} />
+            <span>Thử lại</span>
+          </button>
+        </div>
+      )
+    }
+
+    if (members.length === 0) {
+      return <p className="ws-member-loading">Chưa có thành viên nào.</p>
+    }
+
+    return (
+      <div className="ws-member-groups">
+        {onlineMembers.length > 0 && (
+          <section aria-label="Thành viên đang trực tuyến">
+            <h3 className="ws-member-group-heading">
+              Trực tuyến ({onlineMembers.length})
+            </h3>
+            <ul className="ws-member-list">{onlineMembers.map(renderMemberItem)}</ul>
+          </section>
+        )}
+
+        {offlineMembers.length > 0 && (
+          <section aria-label="Thành viên ngoại tuyến">
+            <h3 className="ws-member-group-heading">
+              Ngoại tuyến ({offlineMembers.length})
+            </h3>
+            <ul className="ws-member-list">{offlineMembers.map(renderMemberItem)}</ul>
+          </section>
+        )}
+      </div>
+    )
+  }
+
   if (!activeGuild) {
     return (
-      <main className="ws-chat-area ws-chat-empty-state">
-        <div className="ws-welcome-card">
-          <span className="ws-welcome-badge">Lumiflux Dark Workspace</span>
-          <h1 className="ws-welcome-title">
-            {isLoadingGuilds ? 'Đang tải không gian làm việc...' : 'Chào mừng đến với Lumiflux'}
-          </h1>
-          <p className="ws-welcome-desc">
-            {isLoadingGuilds
-              ? 'Vui lòng chờ trong giây lát để đồng bộ danh sách server của bạn.'
-              : 'Bạn chưa tham gia server nào. Hãy tạo server mới hoặc nhập mã mời để bắt đầu trò chuyện cùng nhóm.'}
-          </p>
-          {!isLoadingGuilds && (
-            <div className="ws-welcome-actions">
-              <button type="button" className="ws-btn ws-btn-primary" onClick={onOpenCreateServer}>
-                Tạo server mới
+      <main id="main-content" tabIndex={-1} className="ws-chat-area ws-chat-empty-state-wrap">
+        {isMobileNavViewport && (
+          <header className="ws-chat-header">
+            <div className="ws-chat-header-left">
+              <button
+                ref={mobileNavTriggerRef}
+                type="button"
+                className="ws-mobile-nav-btn"
+                onClick={onToggleMobileNav}
+                aria-expanded={mobileNavOpen}
+                aria-label="Mở danh sách server và tài khoản"
+              >
+                <MenuIcon />
+                <span>Kênh</span>
               </button>
-              <button type="button" className="ws-btn ws-btn-success" onClick={onOpenJoinServer}>
-                Tham gia bằng mã mời
-              </button>
+              <span className="ws-chat-channel-title">Lumiflux</span>
             </div>
-          )}
+          </header>
+        )}
+
+        <div className="ws-chat-empty-state">
+          <div className="ws-welcome-card">
+            {guildsError ? (
+              <>
+                <div className="ws-welcome-error-head">
+                  <AlertCircleIcon width={22} height={22} />
+                  <h1 className="ws-welcome-title">Không tải được danh sách server</h1>
+                </div>
+                <p className="ws-welcome-desc">
+                  Đã xảy ra lỗi khi đồng bộ không gian làm việc của bạn. Vui lòng kiểm tra kết nối
+                  và thử tải lại.
+                </p>
+                <div className="ws-welcome-actions">
+                  <button type="button" className="ws-btn ws-btn-primary ws-btn-icon-text" onClick={onRetryGuilds}>
+                    <RefreshIcon />
+                    <span>Tải lại server</span>
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <h1 className="ws-welcome-title">
+                  {isLoadingGuilds ? 'Đang tải không gian làm việc...' : 'Chào mừng đến với Lumiflux'}
+                </h1>
+                <p className="ws-welcome-desc">
+                  {isLoadingGuilds
+                    ? 'Đang đồng bộ danh sách máy chủ và kênh của bạn.'
+                    : 'Bạn chưa tham gia server nào. Hãy tạo server mới hoặc nhập mã mời để bắt đầu trò chuyện cùng nhóm.'}
+                </p>
+                {!isLoadingGuilds && (
+                  <div className="ws-welcome-actions">
+                    <button type="button" className="ws-btn ws-btn-primary" onClick={onOpenCreateServer}>
+                      Tạo server mới
+                    </button>
+                    <button type="button" className="ws-btn ws-btn-success" onClick={onOpenJoinServer}>
+                      Tham gia bằng mã mời
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
         </div>
       </main>
     )
   }
 
+  const connectionLabel =
+    gatewayStatus === 'connecting'
+      ? 'Đang kết nối...'
+      : gatewayStatus === 'reconnecting'
+        ? 'Đang kết nối lại'
+        : gatewayStatus === 'disconnected'
+          ? 'Ngoại tuyến'
+          : null
+
   return (
-    <main className="ws-chat-area">
+    <main id="main-content" tabIndex={-1} className="ws-chat-area">
       <header className="ws-chat-header">
         <div className="ws-chat-header-left">
+          {isMobileNavViewport ? (
+            <button
+              ref={mobileNavTriggerRef}
+              type="button"
+              className="ws-mobile-nav-btn"
+              onClick={onToggleMobileNav}
+              aria-expanded={mobileNavOpen}
+              aria-label="Mở danh sách server và kênh"
+            >
+              <MenuIcon />
+              <span>Kênh</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="ws-header-btn ws-header-icon-only"
+              onClick={onToggleSidebar}
+              aria-expanded={!sidebarCollapsed}
+              title={sidebarCollapsed ? 'Hiện thanh kênh' : 'Thu gọn thanh kênh'}
+              aria-label={sidebarCollapsed ? 'Hiện thanh kênh' : 'Thu gọn thanh kênh'}
+            >
+              <PanelLeftIcon />
+            </button>
+          )}
+
           <HashIcon className="ws-chat-header-hash" />
           <h1 className="ws-chat-channel-title">
             {activeChannel ? activeChannel.name : activeGuild.name}
@@ -141,25 +314,35 @@ export function ChatArea({
         </div>
 
         <div className="ws-chat-header-actions">
+          {connectionLabel && (
+            <span className="ws-gateway-status" role="status">
+              {connectionLabel}
+            </span>
+          )}
+
           <button
             type="button"
             className="ws-header-btn"
             onClick={onOpenInvite}
             title="Tạo mã mời"
+            aria-label="Mời bạn bè"
           >
             <UserPlusIcon />
-            <span>Mời bạn bè</span>
+            <span className="ws-header-btn-label">Mời bạn bè</span>
           </button>
 
           <button
+            ref={membersTriggerRef}
             type="button"
-            className={`ws-header-btn ${showMembers ? 'ws-header-btn-active' : ''}`}
+            className={`ws-header-btn ${isMembersVisible ? 'ws-header-btn-active' : ''}`}
             onClick={onToggleMembers}
-            aria-pressed={showMembers}
-            title="Ẩn/hiện danh sách thành viên"
+            aria-pressed={isMembersVisible}
+            aria-expanded={isMembersVisible}
+            title="Ẩn hoặc hiện danh sách thành viên"
+            aria-label={`Thành viên (${members.length})`}
           >
             <UsersIcon />
-            <span>Thành viên ({members.length})</span>
+            <span className="ws-header-btn-label">Thành viên ({members.length})</span>
           </button>
         </div>
       </header>
@@ -207,16 +390,12 @@ export function ChatArea({
                 onDeleteMessage={chat.deleteMessage}
                 isDeleting={chat.isDeleting}
                 onOpenEditChannel={onOpenEditChannel}
+                onFocusComposer={() => composerInputRef.current?.focus()}
               />
 
               <div className="chat-typing-slot" aria-live="polite">
                 {typingText && (
                   <div className="chat-typing-bar">
-                    <span className="chat-typing-dots" aria-hidden="true">
-                      <span />
-                      <span />
-                      <span />
-                    </span>
                     <span>{typingText}</span>
                   </div>
                 )}
@@ -225,6 +404,7 @@ export function ChatArea({
               <MessageComposer
                 key={`composer-${activeChannel.id}`}
                 channelName={activeChannel.name}
+                inputRef={composerInputRef}
                 onSendMessage={chat.sendMessage}
                 onTyping={() => {
                   gatewayClient.send({
@@ -237,33 +417,38 @@ export function ChatArea({
           )}
         </section>
 
-        {showMembers && (
+        {isMembersVisible && isWideDesktop && (
           <aside className="ws-member-panel" aria-label="Danh sách thành viên server">
-            <h2 className="ws-member-heading">Thành viên — {members.length}</h2>
-            {isLoadingMembers ? (
-              <p className="ws-member-loading">Đang tải thành viên...</p>
-            ) : (
-              <div className="ws-member-groups">
-                {onlineMembers.length > 0 && (
-                  <section aria-label="Thành viên đang trực tuyến">
-                    <h3 className="ws-member-group-heading">
-                      Trực tuyến — {onlineMembers.length}
-                    </h3>
-                    <ul className="ws-member-list">{onlineMembers.map(renderMemberItem)}</ul>
-                  </section>
-                )}
-
-                {offlineMembers.length > 0 && (
-                  <section aria-label="Thành viên ngoại tuyến">
-                    <h3 className="ws-member-group-heading">
-                      Ngoại tuyến — {offlineMembers.length}
-                    </h3>
-                    <ul className="ws-member-list">{offlineMembers.map(renderMemberItem)}</ul>
-                  </section>
-                )}
-              </div>
-            )}
+            <h2 className="ws-member-heading">Thành viên ({members.length})</h2>
+            {renderMemberContent()}
           </aside>
+        )}
+
+        {isMembersVisible && !isWideDesktop && (
+          <>
+            <div
+              className="ws-drawer-backdrop"
+              role="presentation"
+              onMouseDown={onCloseMembersDrawer}
+            />
+            <aside
+              className="ws-member-panel ws-member-drawer"
+              aria-label="Danh sách thành viên server"
+            >
+              <div className="ws-drawer-header">
+                <h2 className="ws-member-heading">Thành viên ({members.length})</h2>
+                <button
+                  type="button"
+                  className="ws-mobile-close-btn"
+                  onClick={onCloseMembersDrawer}
+                  aria-label="Đóng danh sách thành viên"
+                >
+                  <CloseIcon />
+                </button>
+              </div>
+              {renderMemberContent()}
+            </aside>
+          </>
         )}
       </div>
     </main>

@@ -73,11 +73,25 @@ function createBrowserSocket(url: string): GatewaySocketLike {
   return new WebSocket(url) as unknown as GatewaySocketLike
 }
 
-const DEFAULT_WS_BASE_URL = deriveWsUrl(
-  (import.meta.env?.VITE_WS_URL as string | undefined) ||
+function resolveDefaultWsBaseUrl(): string {
+  const raw = (
+    (import.meta.env?.VITE_WS_URL as string | undefined) ||
     (import.meta.env?.VITE_API_URL as string | undefined) ||
-    'ws://127.0.0.1:8080/ws',
-)
+    ''
+  ).trim()
+
+  if (raw === 'same-origin' || raw === '/' || raw === '/ws') {
+    if (typeof window !== 'undefined' && window.location) {
+      const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+      return `${wsProto}//${window.location.host}/ws`
+    }
+    return 'ws://127.0.0.1:8080/ws'
+  }
+
+  return deriveWsUrl(raw || 'ws://127.0.0.1:8080/ws')
+}
+
+const DEFAULT_WS_BASE_URL = resolveDefaultWsBaseUrl()
 
 export class GatewayClient {
   private readonly wsUrl: string

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { CompositionEvent, KeyboardEvent } from 'react'
 import type { Channel, GuildRole, User } from '../../../core/api'
-import { EditIcon, HashIcon, TrashIcon } from '../../workspace/components/Icons'
+import { AlertCircleIcon, EditIcon, HashIcon, RefreshIcon, TrashIcon } from '../../workspace/components/Icons'
 import { ConfirmActionModal } from '../../workspace/components/WorkspaceModals'
 import { getInitials } from '../../workspace/utils/workspaceHelpers'
 import type { ChatMessage } from '../types'
@@ -26,6 +26,28 @@ export interface MessageListProps {
   onDeleteMessage: (messageId: string) => Promise<void>
   isDeleting: boolean
   onOpenEditChannel: (channel: Channel) => void
+  onFocusComposer?: () => void
+}
+
+const GROUP_WINDOW_MS = 5 * 60 * 1000
+
+function canGroupWithPrevious(prev: ChatMessage | undefined, curr: ChatMessage): boolean {
+  if (!prev) return false
+  if (prev.author.id !== curr.author.id) return false
+  if (prev.optimisticStatus === 'failed' || curr.optimisticStatus === 'failed') return false
+
+  const prevTime = Date.parse(prev.createdAt)
+  const currTime = Date.parse(curr.createdAt)
+  if (Number.isNaN(prevTime) || Number.isNaN(currTime)) return false
+
+  const prevDate = new Date(prevTime)
+  const currDate = new Date(currTime)
+  const sameDay =
+    prevDate.getFullYear() === currDate.getFullYear() &&
+    prevDate.getMonth() === currDate.getMonth() &&
+    prevDate.getDate() === currDate.getDate()
+
+  return sameDay && Math.abs(currTime - prevTime) <= GROUP_WINDOW_MS
 }
 
 export function MessageList({
@@ -47,6 +69,7 @@ export function MessageList({
   onDeleteMessage,
   isDeleting,
   onOpenEditChannel,
+  onFocusComposer,
 }: MessageListProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null)
   const scrollSnapshotRef = useRef<{ scrollHeight: number; scrollTop: number } | null>(null)
@@ -203,9 +226,9 @@ export function MessageList({
         {!hasNextPage && !isLoading && (
           <div className="ws-channel-hero chat-channel-hero">
             <div className="ws-channel-hero-icon">
-              <HashIcon width={32} height={32} />
+              <HashIcon width={28} height={28} />
             </div>
-            <h2 className="ws-channel-hero-title">Chào mừng đến với #{channel.name}!</h2>
+            <h2 className="ws-channel-hero-title">Chào mừng đến với #{channel.name}</h2>
             <p className="ws-channel-hero-desc">
               {channel.topic
                 ? channel.topic
@@ -225,29 +248,68 @@ export function MessageList({
         )}
 
         {isLoading ? (
-          <div className="chat-state-banner">Đang tải lịch sử tin nhắn...</div>
+          <div className="chat-skeleton-stack" role="status" aria-live="polite">
+            <p className="chat-skeleton-label">Đang tải lịch sử tin nhắn...</p>
+            <div className="chat-skeleton-item">
+              <span className="chat-skeleton-avatar" />
+              <div className="chat-skeleton-lines">
+                <span className="chat-skeleton-line chat-skeleton-line-sm" />
+                <span className="chat-skeleton-line chat-skeleton-line-lg" />
+              </div>
+            </div>
+            <div className="chat-skeleton-item">
+              <span className="chat-skeleton-avatar" />
+              <div className="chat-skeleton-lines">
+                <span className="chat-skeleton-line chat-skeleton-line-sm" />
+                <span className="chat-skeleton-line chat-skeleton-line-md" />
+              </div>
+            </div>
+          </div>
         ) : isError ? (
           <div className="chat-state-banner chat-state-error" role="alert">
+            <AlertCircleIcon />
             <span>{formatChatError(error)}</span>
-            <button type="button" className="ws-btn ws-btn-primary" onClick={() => void onRetryLoad()}>
-              Thử lại
+            <button
+              type="button"
+              className="ws-btn ws-btn-primary ws-btn-icon-text"
+              onClick={() => void onRetryLoad()}
+            >
+              <RefreshIcon />
+              <span>Thử lại</span>
             </button>
           </div>
         ) : messages.length === 0 ? (
-          <div className="chat-empty-hint">Chưa có tin nhắn nào trong #{channel.name}. Hãy là người đầu tiên trò chuyện!</div>
+          <div className="chat-empty-state">
+            <p className="chat-empty-hint">
+              Chưa có tin nhắn nào trong #{channel.name}. Nội dung trao đổi của kênh sẽ hiển thị tại
+              đây.
+            </p>
+            {onFocusComposer && (
+              <button
+                type="button"
+                className="ws-btn ws-btn-ghost chat-empty-cta"
+                onClick={onFocusComposer}
+              >
+                Soạn tin nhắn đầu tiên
+              </button>
+            )}
+          </div>
         ) : (
           <ol className="chat-message-list">
-            {messages.map((msg) => {
+            {messages.map((msg, idx) => {
               const isAuthor = currentUser?.id === msg.author.id
               const isOptimistic = Boolean(msg.optimisticStatus)
               const canEdit = isAuthor && !isOptimistic
               const canDelete = (isAuthor || canManageChannels) && !isOptimistic
               const isEditingThis = editingId === msg.id
+              const isGrouped = canGroupWithPrevious(messages[idx - 1], msg)
 
               return (
                 <li
                   key={msg.id}
                   className={`chat-message-item ${
+                    isGrouped ? 'chat-message-grouped' : ''
+                  } ${
                     msg.optimisticStatus === 'sending'
                       ? 'chat-message-pending'
                       : msg.optimisticStatus === 'failed'
@@ -255,38 +317,49 @@ export function MessageList({
                         : ''
                   }`}
                 >
-                  <div className="chat-message-avatar" aria-hidden="true">
-                    {msg.author.avatarUrl ? (
-                      <img
-                        src={msg.author.avatarUrl}
-                        alt={msg.author.displayName}
-                        className="ws-user-avatar-img"
-                      />
-                    ) : (
-                      <span>{getInitials(msg.author.displayName || msg.author.username)}</span>
-                    )}
-                  </div>
-
-                  <div className="chat-message-body">
-                    <div className="chat-message-meta">
-                      <span className="chat-message-author">{msg.author.displayName}</span>
-                      <span className="chat-message-username">@{msg.author.username}</span>
-                      <time className="chat-message-time" dateTime={msg.createdAt}>
-                        {formatMessageTimestamp(msg.createdAt)}
-                      </time>
-                      {msg.editedAt && (
-                        <span className="chat-edited-tag">(đã chỉnh sửa)</span>
-                      )}
-                      {msg.optimisticStatus === 'sending' && (
-                        <span className="chat-sending-tag">Đang gửi...</span>
+                  {isGrouped ? (
+                    <time className="chat-message-gutter-time" dateTime={msg.createdAt}>
+                      {formatMessageTimestamp(msg.createdAt)}
+                    </time>
+                  ) : (
+                    <div className="chat-message-avatar" aria-hidden="true">
+                      {msg.author.avatarUrl ? (
+                        <img
+                          src={msg.author.avatarUrl}
+                          alt={msg.author.displayName}
+                          width={38}
+                          height={38}
+                          className="ws-user-avatar-img"
+                        />
+                      ) : (
+                        <span>{getInitials(msg.author.displayName || msg.author.username)}</span>
                       )}
                     </div>
+                  )}
+
+                  <div className="chat-message-body">
+                    {!isGrouped && (
+                      <div className="chat-message-meta">
+                        <span className="chat-message-author">{msg.author.displayName}</span>
+                        <span className="chat-message-username">@{msg.author.username}</span>
+                        <time className="chat-message-time" dateTime={msg.createdAt}>
+                          {formatMessageTimestamp(msg.createdAt)}
+                        </time>
+                        {msg.editedAt && (
+                          <span className="chat-edited-tag">(đã chỉnh sửa)</span>
+                        )}
+                        {msg.optimisticStatus === 'sending' && (
+                          <span className="chat-sending-tag">Đang gửi...</span>
+                        )}
+                      </div>
+                    )}
 
                     {isEditingThis ? (
                       <div className="chat-edit-box">
                         {editError && (
                           <div className="chat-composer-error" role="alert">
-                            {editError}
+                            <AlertCircleIcon />
+                            <span>{editError}</span>
                           </div>
                         )}
                         <textarea
@@ -301,7 +374,7 @@ export function MessageList({
                           autoFocus
                         />
                         <div className="chat-edit-actions">
-                          <span className="chat-edit-hint">Esc để hủy • Enter để lưu</span>
+                          <span className="chat-edit-hint">Esc để hủy · Enter để lưu</span>
                           <div className="chat-edit-btns">
                             <button
                               type="button"
@@ -323,7 +396,15 @@ export function MessageList({
                         </div>
                       </div>
                     ) : (
-                      <p className="chat-message-text">{msg.content}</p>
+                      <p className="chat-message-text">
+                        {msg.content}
+                        {isGrouped && msg.editedAt && (
+                          <span className="chat-edited-tag"> (đã chỉnh sửa)</span>
+                        )}
+                        {isGrouped && msg.optimisticStatus === 'sending' && (
+                          <span className="chat-sending-tag"> · Đang gửi...</span>
+                        )}
+                      </p>
                     )}
 
                     {msg.optimisticStatus === 'failed' && (
