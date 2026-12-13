@@ -63,6 +63,7 @@ type Hub struct {
 	hookWG            sync.WaitGroup
 	heartbeatInterval time.Duration
 	log               *slog.Logger
+	hookMu            sync.RWMutex
 	onUserOnline      func(userID uuid.UUID, guildIDs []uuid.UUID)
 	onUserOffline     func(userID uuid.UUID, guildIDs []uuid.UUID)
 	onHeartbeat       func(userID uuid.UUID)
@@ -97,30 +98,30 @@ func NewHub(heartbeatInterval time.Duration, log *slog.Logger) *Hub {
 
 // SetOnlineHook registers a callback invoked asynchronously when a user opens their first active session.
 func (h *Hub) SetOnlineHook(fn func(userID uuid.UUID, guildIDs []uuid.UUID)) {
-	h.submitCmd(context.Background(), func() {
-		h.onUserOnline = fn
-	})
+	h.hookMu.Lock()
+	h.onUserOnline = fn
+	h.hookMu.Unlock()
 }
 
 // SetOfflineHook registers a callback invoked asynchronously when a user's last active session closes.
 func (h *Hub) SetOfflineHook(fn func(userID uuid.UUID, guildIDs []uuid.UUID)) {
-	h.submitCmd(context.Background(), func() {
-		h.onUserOffline = fn
-	})
+	h.hookMu.Lock()
+	h.onUserOffline = fn
+	h.hookMu.Unlock()
 }
 
 // SetHeartbeatHook registers an optional callback invoked when a client sends HEARTBEAT.
 func (h *Hub) SetHeartbeatHook(fn func(userID uuid.UUID)) {
-	h.submitCmd(context.Background(), func() {
-		h.onHeartbeat = fn
-	})
+	h.hookMu.Lock()
+	h.onHeartbeat = fn
+	h.hookMu.Unlock()
 }
 
 // SetTypingHook registers an optional callback invoked when a client sends TYPING_START.
 func (h *Hub) SetTypingHook(fn func(client *Client, data json.RawMessage)) {
-	h.submitCmd(context.Background(), func() {
-		h.onTypingStart = fn
-	})
+	h.hookMu.Lock()
+	h.onTypingStart = fn
+	h.hookMu.Unlock()
 }
 
 // Run owns and processes all state mutations on the hub actor goroutine until ctx is cancelled.
@@ -377,8 +378,10 @@ func (h *Hub) HandleHeartbeat(c *Client) {
 		if _, ok := h.clients[c]; !ok {
 			return
 		}
-		if h.onHeartbeat != nil {
-			fn := h.onHeartbeat
+		h.hookMu.RLock()
+		fn := h.onHeartbeat
+		h.hookMu.RUnlock()
+		if fn != nil {
 			uid := c.userID
 			h.dispatchHook(func() { fn(uid) })
 		}
@@ -396,8 +399,10 @@ func (h *Hub) HandleTypingStart(c *Client, data json.RawMessage) {
 		if _, ok := h.clients[c]; !ok {
 			return
 		}
-		if h.onTypingStart != nil {
-			fn := h.onTypingStart
+		h.hookMu.RLock()
+		fn := h.onTypingStart
+		h.hookMu.RUnlock()
+		if fn != nil {
 			h.dispatchHook(func() { fn(c, payloadCopy) })
 		}
 	})
@@ -522,11 +527,13 @@ func (h *Hub) addClient(c *Client) bool {
 		h.enqueue(c, readyFrame)
 	}
 
-	if wasOffline && h.onUserOnline != nil {
-		fn := h.onUserOnline
+	h.hookMu.RLock()
+	onOnline := h.onUserOnline
+	h.hookMu.RUnlock()
+	if wasOffline && onOnline != nil {
 		uid := c.userID
 		guildsCopy := append([]uuid.UUID(nil), guildList...)
-		h.dispatchHook(func() { fn(uid, guildsCopy) })
+		h.dispatchHook(func() { onOnline(uid, guildsCopy) })
 	}
 
 	return true
@@ -563,10 +570,12 @@ func (h *Hub) removeClient(c *Client, code int, reason string, emitOffline bool)
 	c.signalStop(code, reason)
 	close(c.send)
 
-	if emitOffline && lastSessionClosed && h.onUserOffline != nil {
-		fn := h.onUserOffline
+	h.hookMu.RLock()
+	onOffline := h.onUserOffline
+	h.hookMu.RUnlock()
+	if emitOffline && lastSessionClosed && onOffline != nil {
 		uid := c.userID
-		h.dispatchHook(func() { fn(uid, guildList) })
+		h.dispatchHook(func() { onOffline(uid, guildList) })
 	}
 }
 

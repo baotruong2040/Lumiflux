@@ -556,7 +556,8 @@ func TestHub_MultiTabPresenceHooks(t *testing.T) {
 
 	// 2 -> 1 does NOT emit offline
 	hub.Unregister(tab1)
-	time.Sleep(30 * time.Millisecond)
+	require.Eventually(t, func() bool { return hub.Stats().Clients == 1 }, time.Second, 5*time.Millisecond)
+	time.Sleep(15 * time.Millisecond)
 	assert.Equal(t, int32(0), offlineEvents.Load())
 
 	// 1 -> 0 emits offline once with all subscribed guilds
@@ -565,6 +566,40 @@ func TestHub_MultiTabPresenceHooks(t *testing.T) {
 	mu.Lock()
 	assert.ElementsMatch(t, []uuid.UUID{guild1, guild2}, lastOfflineGuilds)
 	mu.Unlock()
+}
+
+func TestHub_HooksRegisteredBeforeRun(t *testing.T) {
+	t.Cleanup(func() { goleak.VerifyNone(t) })
+
+	log := logger.NewWithWriter(io.Discard, "error")
+	hub := NewHub(25*time.Second, log)
+
+	var onlineEvents atomic.Int32
+	var offlineEvents atomic.Int32
+	hub.SetOnlineHook(func(_ uuid.UUID, _ []uuid.UUID) {
+		onlineEvents.Add(1)
+	})
+	hub.SetOfflineHook(func(_ uuid.UUID, _ []uuid.UUID) {
+		offlineEvents.Add(1)
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	hubDone := make(chan struct{})
+	go func() {
+		defer close(hubDone)
+		hub.Run(ctx)
+	}()
+	defer func() {
+		cancel()
+		<-hubDone
+	}()
+
+	client := NewFakeClient(hub, idgen.MustUUIDv7(), []uuid.UUID{idgen.MustUUIDv7()})
+	require.True(t, hub.Register(client))
+	require.Eventually(t, func() bool { return onlineEvents.Load() == 1 }, time.Second, 5*time.Millisecond)
+
+	hub.Unregister(client)
+	require.Eventually(t, func() bool { return offlineEvents.Load() == 1 }, time.Second, 5*time.Millisecond)
 }
 
 func BenchmarkFanout(b *testing.B) {
