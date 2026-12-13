@@ -1,8 +1,10 @@
 import { useRef, useState } from 'react'
-import type { ChangeEvent, CompositionEvent, KeyboardEvent } from 'react'
+import type { ChangeEvent, CompositionEvent, KeyboardEvent, RefObject } from 'react'
+import { AlertCircleIcon, SendIcon } from '../../workspace/components/Icons'
 
 export interface MessageComposerProps {
   channelName: string
+  inputRef?: RefObject<HTMLTextAreaElement | null>
   onSendMessage: (content: string) => Promise<void>
   onTyping?: () => void
 }
@@ -10,15 +12,27 @@ export interface MessageComposerProps {
 const MAX_MESSAGE_LENGTH = 2000
 const TYPING_THROTTLE_MS = 2500
 
-export function MessageComposer({ channelName, onSendMessage, onTyping }: MessageComposerProps) {
+export function MessageComposer({
+  channelName,
+  inputRef,
+  onSendMessage,
+  onTyping,
+}: MessageComposerProps) {
   const [text, setText] = useState('')
   const [validationError, setValidationError] = useState<string | null>(null)
   const isComposingRef = useRef(false)
   const lastTypingSentRef = useRef(0)
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null)
+  const localTextareaRef = useRef<HTMLTextAreaElement | null>(null)
 
   const trimmedLength = text.trim().length
   const overLimit = trimmedLength > MAX_MESSAGE_LENGTH
+
+  function setTextareaNode(el: HTMLTextAreaElement | null) {
+    localTextareaRef.current = el
+    if (inputRef) {
+      inputRef.current = el
+    }
+  }
 
   function resizeTextarea(el: HTMLTextAreaElement) {
     el.style.height = 'auto'
@@ -64,8 +78,8 @@ export function MessageComposer({ channelName, onSendMessage, onTyping }: Messag
     setValidationError(null)
     lastTypingSentRef.current = 0
     setText('')
-    if (textareaRef.current) {
-      textareaRef.current.style.height = 'auto'
+    if (localTextareaRef.current) {
+      localTextareaRef.current.style.height = 'auto'
     }
 
     try {
@@ -73,7 +87,7 @@ export function MessageComposer({ channelName, onSendMessage, onTyping }: Messag
     } catch {
       // Failed optimistic state is surfaced inline in MessageList with Retry/Dismiss controls.
     } finally {
-      textareaRef.current?.focus()
+      localTextareaRef.current?.focus()
     }
   }
 
@@ -91,13 +105,14 @@ export function MessageComposer({ channelName, onSendMessage, onTyping }: Messag
     <div className="chat-composer-wrap">
       {validationError && (
         <div className="chat-composer-error" role="alert">
-          {validationError}
+          <AlertCircleIcon />
+          <span>{validationError}</span>
         </div>
       )}
 
       <div className="chat-composer-box">
         <textarea
-          ref={textareaRef}
+          ref={setTextareaNode}
           rows={1}
           className="chat-composer-input"
           placeholder={`Nhắn tin vào #${channelName}`}
@@ -117,17 +132,20 @@ export function MessageComposer({ channelName, onSendMessage, onTyping }: Messag
           )}
           <button
             type="button"
-            className="ws-btn ws-btn-primary chat-send-btn"
+            className="ws-btn ws-btn-primary ws-btn-icon-text chat-send-btn"
             onClick={() => void submitMessage()}
             disabled={!trimmedLength || overLimit}
+            aria-label="Gửi tin nhắn"
           >
-            Gửi
+            <SendIcon width={15} height={15} />
+            <span>Gửi</span>
           </button>
         </div>
       </div>
 
       <p className="chat-composer-hint">
-        Nhấn <kbd>Enter</kbd> để gửi, <kbd>Shift + Enter</kbd> để xuống dòng (hỗ trợ gõ tiếng Việt Telex/VNI).
+        Nhấn <kbd>Enter</kbd> để gửi, <kbd>Shift + Enter</kbd> để xuống dòng (hỗ trợ gõ tiếng Việt
+        Telex/VNI).
       </p>
     </div>
   )

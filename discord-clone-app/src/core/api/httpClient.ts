@@ -32,8 +32,15 @@ export interface HttpClient {
   delete<T>(path: string, options?: Omit<RequestOptions, 'method' | 'body'>): Promise<T>
 }
 
-const DEFAULT_BASE_URL =
-  (import.meta.env?.VITE_API_URL as string | undefined) || 'http://127.0.0.1:8080'
+function resolveDefaultBaseUrl(): string {
+  const raw = (import.meta.env?.VITE_API_URL as string | undefined)?.trim()
+  if (raw === 'same-origin' || raw === '/') {
+    return ''
+  }
+  return raw || 'http://127.0.0.1:8080'
+}
+
+const DEFAULT_BASE_URL = resolveDefaultBaseUrl()
 
 function trimTrailingSlash(url: string): string {
   return url.endsWith('/') ? url.slice(0, -1) : url

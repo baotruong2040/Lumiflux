@@ -1,14 +1,21 @@
 import { useEffect, useRef, useState } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { Channel, Guild, GuildRole, User } from '../../../core/api'
 import { isTauriRuntime } from '../../../core/platform'
+import { useThemeStore } from '../../../theme/themeStore'
 import { getInitials } from '../utils/workspaceHelpers'
 import {
+  AlertCircleIcon,
   ChevronDownIcon,
+  CloseIcon,
   EditIcon,
   HashIcon,
   LogOutIcon,
+  MoonIcon,
   PlusIcon,
+  RefreshIcon,
   SettingsIcon,
+  SunIcon,
   TrashIcon,
   UserPlusIcon,
 } from './Icons'
@@ -20,6 +27,8 @@ export interface ChannelSidebarProps {
   channels: Channel[]
   activeChannelId: string | null
   isLoadingChannels: boolean
+  channelsError: boolean
+  onRetryChannels: () => void
   onSelectChannel: (channelId: string) => void
   onOpenCreateChannel: () => void
   onOpenEditChannel: (channel: Channel) => void
@@ -29,6 +38,7 @@ export interface ChannelSidebarProps {
   onOpenLeaveServer: () => void
   onOpenDeleteServer: () => void
   onLogout: () => void
+  onCloseMobileNav?: () => void
 }
 
 export function ChannelSidebar({
@@ -38,6 +48,8 @@ export function ChannelSidebar({
   channels,
   activeChannelId,
   isLoadingChannels,
+  channelsError,
+  onRetryChannels,
   onSelectChannel,
   onOpenCreateChannel,
   onOpenEditChannel,
@@ -47,9 +59,16 @@ export function ChannelSidebar({
   onOpenLeaveServer,
   onOpenDeleteServer,
   onLogout,
+  onCloseMobileNav,
 }: ChannelSidebarProps) {
   const [menuGuildId, setMenuGuildId] = useState<string | null>(null)
-  const menuRef = useRef<HTMLDivElement | null>(null)
+  const menuWrapRef = useRef<HTMLDivElement | null>(null)
+  const menuTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const menuListRef = useRef<HTMLDivElement | null>(null)
+
+  const theme = useThemeStore((s) => s.theme)
+  const toggleTheme = useThemeStore((s) => s.toggleTheme)
+  const isLight = theme === 'lumiflux-light'
 
   const menuOpen = Boolean(activeGuild && menuGuildId === activeGuild.id)
   const canManageChannels = role === 'owner' || role === 'admin'
@@ -59,38 +78,90 @@ export function ChannelSidebar({
   useEffect(() => {
     if (!menuOpen) return
 
+    const firstItem = menuListRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')
+    firstItem?.focus()
+
     function handleClickOutside(e: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+      if (menuWrapRef.current && !menuWrapRef.current.contains(e.target as Node)) {
         setMenuGuildId(null)
       }
     }
 
+    function handleEscape(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        setMenuGuildId(null)
+        menuTriggerRef.current?.focus()
+      }
+    }
+
     window.addEventListener('mousedown', handleClickOutside)
-    return () => window.removeEventListener('mousedown', handleClickOutside)
+    window.addEventListener('keydown', handleEscape)
+    return () => {
+      window.removeEventListener('mousedown', handleClickOutside)
+      window.removeEventListener('keydown', handleEscape)
+    }
   }, [menuOpen])
+
+  function handleMenuKeyDown(e: ReactKeyboardEvent<HTMLDivElement>) {
+    if (!menuListRef.current) return
+    const items = Array.from(menuListRef.current.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+    if (items.length === 0) return
+
+    const currentIndex = items.findIndex((item) => item === document.activeElement)
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      const next = items[(currentIndex + 1) % items.length]
+      next?.focus()
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      const prev = items[(currentIndex - 1 + items.length) % items.length]
+      prev?.focus()
+    }
+  }
 
   return (
     <aside className="ws-channel-sidebar" aria-label="Thanh bên kênh">
-      <div className="ws-guild-header-wrap" ref={menuRef}>
-        {activeGuild ? (
-          <button
-            type="button"
-            className="ws-guild-header"
-            onClick={() => setMenuGuildId((prev) => (prev === activeGuild.id ? null : activeGuild.id))}
-            aria-expanded={menuOpen}
-            aria-haspopup="menu"
-          >
-            <span className="ws-guild-header-name">{activeGuild.name}</span>
-            <ChevronDownIcon className={`ws-guild-chevron ${menuOpen ? 'ws-guild-chevron-open' : ''}`} />
-          </button>
-        ) : (
-          <div className="ws-guild-header ws-guild-header-empty">
-            <span className="ws-guild-header-name">Lumiflux</span>
-          </div>
-        )}
+      <div className="ws-guild-header-wrap" ref={menuWrapRef}>
+        <div className="ws-guild-header-row">
+          {activeGuild ? (
+            <button
+              ref={menuTriggerRef}
+              type="button"
+              className="ws-guild-header"
+              onClick={() => setMenuGuildId((prev) => (prev === activeGuild.id ? null : activeGuild.id))}
+              aria-expanded={menuOpen}
+              aria-haspopup="menu"
+            >
+              <span className="ws-guild-header-name">{activeGuild.name}</span>
+              <ChevronDownIcon className={`ws-guild-chevron ${menuOpen ? 'ws-guild-chevron-open' : ''}`} />
+            </button>
+          ) : (
+            <div className="ws-guild-header ws-guild-header-empty">
+              <span className="ws-guild-header-name">Lumiflux</span>
+            </div>
+          )}
+
+          {onCloseMobileNav && (
+            <button
+              type="button"
+              className="ws-mobile-close-btn"
+              onClick={onCloseMobileNav}
+              aria-label="Đóng thanh điều hướng"
+            >
+              <CloseIcon />
+            </button>
+          )}
+        </div>
 
         {menuOpen && activeGuild && (
-          <div className="ws-guild-menu" role="menu">
+          <div
+            ref={menuListRef}
+            className="ws-guild-menu"
+            role="menu"
+            onKeyDown={handleMenuKeyDown}
+          >
             <button
               type="button"
               className="ws-guild-menu-item ws-guild-menu-accent"
@@ -184,15 +255,37 @@ export function ChannelSidebar({
                   title="Tạo kênh mới"
                   aria-label="Tạo kênh mới"
                 >
-                  <PlusIcon width={15} height={15} />
+                  <PlusIcon width={16} height={16} />
                 </button>
               )}
             </div>
 
             {isLoadingChannels ? (
-              <div className="ws-channel-loading">Đang tải danh sách kênh...</div>
+              <div className="ws-channel-skeleton-group" role="status" aria-live="polite">
+                <span className="sr-only">Đang tải danh sách kênh...</span>
+                <div className="ws-skeleton-row" />
+                <div className="ws-skeleton-row ws-skeleton-row-short" />
+                <div className="ws-skeleton-row" />
+              </div>
+            ) : channelsError ? (
+              <div className="ws-sidebar-error" role="alert">
+                <div className="ws-sidebar-error-msg">
+                  <AlertCircleIcon width={15} height={15} />
+                  <span>Không tải được danh sách kênh.</span>
+                </div>
+                <button
+                  type="button"
+                  className="ws-sidebar-retry-btn"
+                  onClick={onRetryChannels}
+                >
+                  <RefreshIcon width={14} height={14} />
+                  <span>Thử lại</span>
+                </button>
+              </div>
             ) : channels.length === 0 ? (
-              <div className="ws-channel-loading">Chưa có kênh văn bản nào.</div>
+              <div className="ws-channel-empty-hint">
+                <p>Server này chưa có kênh văn bản nào.</p>
+              </div>
             ) : (
               <ul className="ws-channel-list">
                 {channels.map((channel) => {
@@ -208,7 +301,7 @@ export function ChannelSidebar({
                         onClick={() => onSelectChannel(channel.id)}
                         aria-current={isActive ? 'page' : undefined}
                       >
-                        <HashIcon className="ws-channel-hash" />
+                        <HashIcon className="ws-channel-hash" width={16} height={16} />
                         <span className="ws-channel-name">{channel.name}</span>
                       </button>
 
@@ -247,7 +340,13 @@ export function ChannelSidebar({
         <div className="ws-user-meta">
           <div className="ws-user-avatar" aria-hidden="true">
             {user?.avatarUrl ? (
-              <img src={user.avatarUrl} alt={user.displayName} className="ws-user-avatar-img" />
+              <img
+                src={user.avatarUrl}
+                alt={user.displayName}
+                width={34}
+                height={34}
+                className="ws-user-avatar-img"
+              />
             ) : (
               <span>{getInitials(user?.displayName ?? user?.username ?? 'U')}</span>
             )}
@@ -256,20 +355,33 @@ export function ChannelSidebar({
           <div className="ws-user-names">
             <span className="ws-user-display">{user?.displayName ?? 'Người dùng'}</span>
             <span className="ws-user-sub">
-              @{user?.username ?? 'unknown'} • {platformLabel}
+              @{user?.username ?? 'unknown'} · {platformLabel}
             </span>
           </div>
         </div>
 
-        <button
-          type="button"
-          className="ws-logout-btn"
-          onClick={onLogout}
-          title="Đăng xuất"
-          aria-label="Đăng xuất"
-        >
-          <LogOutIcon />
-        </button>
+        <div className="ws-user-controls">
+          <button
+            type="button"
+            className="ws-user-icon-btn"
+            onClick={toggleTheme}
+            aria-pressed={isLight}
+            title={isLight ? 'Chuyển sang giao diện tối' : 'Chuyển sang giao diện sáng'}
+            aria-label={isLight ? 'Chuyển sang giao diện tối' : 'Chuyển sang giao diện sáng'}
+          >
+            {isLight ? <MoonIcon /> : <SunIcon />}
+          </button>
+
+          <button
+            type="button"
+            className="ws-user-icon-btn ws-logout-btn"
+            onClick={onLogout}
+            title="Đăng xuất"
+            aria-label="Đăng xuất"
+          >
+            <LogOutIcon />
+          </button>
+        </div>
       </footer>
     </aside>
   )

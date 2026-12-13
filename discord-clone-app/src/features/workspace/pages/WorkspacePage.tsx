@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { channelApi, guildApi } from '../../../core/api'
 import type { Channel, GuildRole } from '../../../core/api'
@@ -31,6 +31,13 @@ type ChannelModalState =
   | { mode: 'edit'; channel: Channel }
   | null
 
+function matchMediaQuery(query: string): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false
+  }
+  return window.matchMedia(query).matches
+}
+
 export function WorkspacePage() {
   const { guildId: routeGuildId, channelId: routeChannelId } = useParams<{
     guildId?: string
@@ -44,10 +51,26 @@ export function WorkspacePage() {
   const gatewayStatus = useGatewayConnection(user)
 
   const showMembers = useWorkspaceStore((s) => s.showMembers)
+  const sidebarCollapsed = useWorkspaceStore((s) => s.sidebarCollapsed)
   const toggleMembers = useWorkspaceStore((s) => s.toggleMembers)
+  const toggleSidebar = useWorkspaceStore((s) => s.toggleSidebar)
   const setActiveGuild = useWorkspaceStore((s) => s.setActiveGuild)
   const setActiveChannel = useWorkspaceStore((s) => s.setActiveChannel)
   const resetWorkspace = useWorkspaceStore((s) => s.reset)
+
+  const [isMobileNavViewport, setIsMobileNavViewport] = useState(() =>
+    matchMediaQuery('(max-width: 719px)'),
+  )
+  const [isWideDesktop, setIsWideDesktop] = useState(() =>
+    typeof window === 'undefined' ? true : matchMediaQuery('(min-width: 1080px)'),
+  )
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const [mobileMembersOpen, setMobileMembersOpen] = useState(false)
+
+  const mobileNavTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const membersTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const composerInputRef = useRef<HTMLTextAreaElement | null>(null)
+  const navDrawerRef = useRef<HTMLDivElement | null>(null)
 
   const [createServerOpen, setCreateServerOpen] = useState(false)
   const [editServerOpen, setEditServerOpen] = useState(false)
@@ -55,6 +78,69 @@ export function WorkspacePage() {
   const [inviteOpen, setInviteOpen] = useState(false)
   const [channelModal, setChannelModal] = useState<ChannelModalState>(null)
   const [confirmState, setConfirmState] = useState<ConfirmState>(null)
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+
+    const mobileMq = window.matchMedia('(max-width: 719px)')
+    const desktopMq = window.matchMedia('(min-width: 1080px)')
+
+    function handleViewportChange() {
+      const mobile = mobileMq.matches
+      const wide = desktopMq.matches
+      setIsMobileNavViewport(mobile)
+      setIsWideDesktop(wide)
+      if (!mobile) {
+        setMobileNavOpen(false)
+      }
+      if (wide) {
+        setMobileMembersOpen(false)
+      }
+    }
+
+    handleViewportChange()
+    mobileMq.addEventListener('change', handleViewportChange)
+    desktopMq.addEventListener('change', handleViewportChange)
+    return () => {
+      mobileMq.removeEventListener('change', handleViewportChange)
+      desktopMq.removeEventListener('change', handleViewportChange)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!mobileNavOpen) return
+
+    const firstFocusable = navDrawerRef.current?.querySelector<HTMLElement>(
+      'button:not([disabled]), [href]',
+    )
+    firstFocusable?.focus()
+
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        setMobileNavOpen(false)
+        mobileNavTriggerRef.current?.focus()
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [mobileNavOpen])
+
+  useEffect(() => {
+    if (!mobileMembersOpen || isWideDesktop) return
+
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        setMobileMembersOpen(false)
+        membersTriggerRef.current?.focus()
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [mobileMembersOpen, isWideDesktop])
 
   const guildsQuery = useQuery({
     queryKey: ['guilds'],
@@ -109,6 +195,16 @@ export function WorkspacePage() {
   }, [activeGuild, members, user])
 
   useEffect(() => {
+    if (activeChannel && activeGuild) {
+      document.title = `#${activeChannel.name} | ${activeGuild.name} | Lumiflux`
+    } else if (activeGuild) {
+      document.title = `${activeGuild.name} | Lumiflux`
+    } else {
+      document.title = 'Lumiflux'
+    }
+  }, [activeGuild, activeChannel])
+
+  useEffect(() => {
     setActiveGuild(activeGuildId)
   }, [activeGuildId, setActiveGuild])
 
@@ -154,6 +250,7 @@ export function WorkspacePage() {
     mutationFn: (payload: { name: string; iconUrl: string | null }) => guildApi.createGuild(payload),
     onSuccess: async (created) => {
       await queryClient.invalidateQueries({ queryKey: ['guilds'] })
+      setMobileNavOpen(false)
       navigate(`/app/guilds/${created.id}`)
     },
   })
@@ -171,6 +268,7 @@ export function WorkspacePage() {
     onSuccess: async (joined) => {
       await queryClient.invalidateQueries({ queryKey: ['guilds'] })
       await queryClient.invalidateQueries({ queryKey: ['members', joined.id] })
+      setMobileNavOpen(false)
       navigate(`/app/guilds/${joined.id}`)
     },
   })
@@ -190,6 +288,7 @@ export function WorkspacePage() {
       channelApi.createChannel(guildId, payload),
     onSuccess: async (created) => {
       await queryClient.invalidateQueries({ queryKey: ['channels', created.guildId] })
+      setMobileNavOpen(false)
       navigate(`/app/guilds/${created.guildId}/channels/${created.id}`)
     },
   })
@@ -248,20 +347,36 @@ export function WorkspacePage() {
     navigate('/login', { replace: true })
   }
 
-  return (
-    <div className="ws-shell-wrap">
-      {gatewayStatus === 'reconnecting' && (
-        <div className="ws-connection-banner" role="status" aria-live="polite">
-          Mất kết nối realtime — đang tự động kết nối lại và đồng bộ tin nhắn...
-        </div>
-      )}
-      <div className="ws-shell">
+  function closeMobileNavAndRestore() {
+    setMobileNavOpen(false)
+    mobileNavTriggerRef.current?.focus()
+  }
+
+  function closeMembersAndRestore() {
+    setMobileMembersOpen(false)
+    membersTriggerRef.current?.focus()
+  }
+
+  const isMembersVisible = isWideDesktop ? showMembers : mobileMembersOpen
+  const showDesktopNav = !isMobileNavViewport && !sidebarCollapsed
+
+  const navContent = (isDrawer: boolean) => (
+    <>
       <ServerBar
         guilds={guilds}
         activeGuildId={activeGuildId}
-        onSelectGuild={(guildId) => navigate(`/app/guilds/${guildId}`)}
-        onOpenCreateServer={() => setCreateServerOpen(true)}
-        onOpenJoinServer={() => setJoinServerOpen(true)}
+        onSelectGuild={(guildId) => {
+          navigate(`/app/guilds/${guildId}`)
+          if (isDrawer) setMobileNavOpen(false)
+        }}
+        onOpenCreateServer={() => {
+          if (isDrawer) setMobileNavOpen(false)
+          setCreateServerOpen(true)
+        }}
+        onOpenJoinServer={() => {
+          if (isDrawer) setMobileNavOpen(false)
+          setJoinServerOpen(true)
+        }}
       />
 
       <ChannelSidebar
@@ -271,138 +386,220 @@ export function WorkspacePage() {
         channels={channels}
         activeChannelId={activeChannelId}
         isLoadingChannels={channelsQuery.isLoading}
+        channelsError={channelsQuery.isError}
+        onRetryChannels={() => void channelsQuery.refetch()}
         onSelectChannel={(channelId) => {
           if (activeGuildId) {
             navigate(`/app/guilds/${activeGuildId}/channels/${channelId}`)
+            if (isDrawer) setMobileNavOpen(false)
           }
         }}
-        onOpenCreateChannel={() => setChannelModal({ mode: 'create', channel: null })}
-        onOpenEditChannel={(channel) => setChannelModal({ mode: 'edit', channel })}
-        onOpenDeleteChannel={(channel) => setConfirmState({ kind: 'delete-channel', channel })}
-        onOpenInvite={() => setInviteOpen(true)}
-        onOpenEditServer={() => setEditServerOpen(true)}
+        onOpenCreateChannel={() => {
+          if (isDrawer) setMobileNavOpen(false)
+          setChannelModal({ mode: 'create', channel: null })
+        }}
+        onOpenEditChannel={(channel) => {
+          if (isDrawer) setMobileNavOpen(false)
+          setChannelModal({ mode: 'edit', channel })
+        }}
+        onOpenDeleteChannel={(channel) => {
+          if (isDrawer) setMobileNavOpen(false)
+          setConfirmState({ kind: 'delete-channel', channel })
+        }}
+        onOpenInvite={() => {
+          if (isDrawer) setMobileNavOpen(false)
+          setInviteOpen(true)
+        }}
+        onOpenEditServer={() => {
+          if (isDrawer) setMobileNavOpen(false)
+          setEditServerOpen(true)
+        }}
         onOpenLeaveServer={() => {
           if (activeGuild) {
+            if (isDrawer) setMobileNavOpen(false)
             setConfirmState({ kind: 'leave-guild', guildId: activeGuild.id, guildName: activeGuild.name })
           }
         }}
         onOpenDeleteServer={() => {
           if (activeGuild) {
+            if (isDrawer) setMobileNavOpen(false)
             setConfirmState({ kind: 'delete-guild', guildId: activeGuild.id, guildName: activeGuild.name })
           }
         }}
         onLogout={handleLogout}
+        onCloseMobileNav={isDrawer ? closeMobileNavAndRestore : undefined}
       />
+    </>
+  )
 
-      <ChatArea
-        currentUser={user}
-        activeGuild={activeGuild}
-        activeChannel={activeChannel}
-        role={currentRole}
-        members={members}
-        isLoadingGuilds={guildsQuery.isLoading}
-        isLoadingMembers={membersQuery.isLoading}
-        showMembers={showMembers}
-        onToggleMembers={toggleMembers}
-        onOpenCreateServer={() => setCreateServerOpen(true)}
-        onOpenJoinServer={() => setJoinServerOpen(true)}
-        onOpenInvite={() => setInviteOpen(true)}
-        onOpenCreateChannel={() => setChannelModal({ mode: 'create', channel: null })}
-        onOpenEditChannel={(channel) => setChannelModal({ mode: 'edit', channel })}
-      />
+  return (
+    <div className="ws-shell-wrap">
+      <a href="#main-content" className="skip-link">
+        Chuyển đến nội dung chính
+      </a>
 
-      <CreateServerModal
-        open={createServerOpen}
-        isPending={createServerMutation.isPending}
-        onClose={() => setCreateServerOpen(false)}
-        onSubmit={async (payload) => {
-          await createServerMutation.mutateAsync(payload)
-        }}
-      />
+      {gatewayStatus === 'reconnecting' && (
+        <div className="ws-connection-banner" role="status" aria-live="polite">
+          Mất kết nối realtime. Đang tự động kết nối lại và đồng bộ tin nhắn...
+        </div>
+      )}
 
-      <EditServerModal
-        open={editServerOpen}
-        guild={activeGuild}
-        isPending={editServerMutation.isPending}
-        onClose={() => setEditServerOpen(false)}
-        onSubmit={async (guildId, payload) => {
-          await editServerMutation.mutateAsync({ guildId, payload })
-        }}
-      />
+      <div className="ws-shell">
+        {showDesktopNav && navContent(false)}
 
-      <JoinServerModal
-        open={joinServerOpen}
-        isPending={joinServerMutation.isPending}
-        onClose={() => setJoinServerOpen(false)}
-        onSubmit={async (code) => {
-          await joinServerMutation.mutateAsync(code)
-        }}
-      />
+        {isMobileNavViewport && mobileNavOpen && (
+          <>
+            <div
+              className="ws-drawer-backdrop"
+              role="presentation"
+              onMouseDown={closeMobileNavAndRestore}
+            />
+            <div
+              ref={navDrawerRef}
+              className="ws-nav-drawer"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Điều hướng máy chủ và kênh"
+            >
+              {navContent(true)}
+            </div>
+          </>
+        )}
 
-      <CreateInviteModal
-        open={inviteOpen}
-        guild={activeGuild}
-        isPending={createInviteMutation.isPending}
-        onClose={() => setInviteOpen(false)}
-        onGenerate={(guildId, payload) => createInviteMutation.mutateAsync({ guildId, payload })}
-      />
+        <ChatArea
+          currentUser={user}
+          activeGuild={activeGuild}
+          activeChannel={activeChannel}
+          role={currentRole}
+          members={members}
+          isLoadingGuilds={guildsQuery.isLoading}
+          guildsError={guildsQuery.isError}
+          onRetryGuilds={() => void guildsQuery.refetch()}
+          isLoadingMembers={membersQuery.isLoading}
+          membersError={membersQuery.isError}
+          onRetryMembers={() => void membersQuery.refetch()}
+          gatewayStatus={gatewayStatus}
+          isMobileNavViewport={isMobileNavViewport}
+          isWideDesktop={isWideDesktop}
+          sidebarCollapsed={sidebarCollapsed}
+          mobileNavOpen={mobileNavOpen}
+          isMembersVisible={isMembersVisible}
+          mobileNavTriggerRef={mobileNavTriggerRef}
+          membersTriggerRef={membersTriggerRef}
+          composerInputRef={composerInputRef}
+          onToggleSidebar={toggleSidebar}
+          onToggleMobileNav={() => {
+            setMobileMembersOpen(false)
+            setMobileNavOpen((prev) => !prev)
+          }}
+          onToggleMembers={() => {
+            if (isWideDesktop) {
+              toggleMembers()
+            } else {
+              setMobileNavOpen(false)
+              setMobileMembersOpen((prev) => !prev)
+            }
+          }}
+          onCloseMembersDrawer={closeMembersAndRestore}
+          onOpenCreateServer={() => setCreateServerOpen(true)}
+          onOpenJoinServer={() => setJoinServerOpen(true)}
+          onOpenInvite={() => setInviteOpen(true)}
+          onOpenCreateChannel={() => setChannelModal({ mode: 'create', channel: null })}
+          onOpenEditChannel={(channel) => setChannelModal({ mode: 'edit', channel })}
+        />
 
-      <ChannelFormModal
-        open={channelModal !== null}
-        mode={channelModal?.mode ?? 'create'}
-        channel={channelModal?.channel ?? null}
-        isPending={createChannelMutation.isPending || editChannelMutation.isPending}
-        onClose={() => setChannelModal(null)}
-        onSubmit={async (payload) => {
-          if (!channelModal) return
-          if (channelModal.mode === 'create' && activeGuildId) {
-            await createChannelMutation.mutateAsync({ guildId: activeGuildId, payload })
-          } else if (channelModal.mode === 'edit' && channelModal.channel) {
-            await editChannelMutation.mutateAsync({ channelId: channelModal.channel.id, payload })
+        <CreateServerModal
+          open={createServerOpen}
+          isPending={createServerMutation.isPending}
+          onClose={() => setCreateServerOpen(false)}
+          onSubmit={async (payload) => {
+            await createServerMutation.mutateAsync(payload)
+          }}
+        />
+
+        <EditServerModal
+          open={editServerOpen}
+          guild={activeGuild}
+          isPending={editServerMutation.isPending}
+          onClose={() => setEditServerOpen(false)}
+          onSubmit={async (guildId, payload) => {
+            await editServerMutation.mutateAsync({ guildId, payload })
+          }}
+        />
+
+        <JoinServerModal
+          open={joinServerOpen}
+          isPending={joinServerMutation.isPending}
+          onClose={() => setJoinServerOpen(false)}
+          onSubmit={async (code) => {
+            await joinServerMutation.mutateAsync(code)
+          }}
+        />
+
+        <CreateInviteModal
+          open={inviteOpen}
+          guild={activeGuild}
+          isPending={createInviteMutation.isPending}
+          onClose={() => setInviteOpen(false)}
+          onGenerate={(guildId, payload) => createInviteMutation.mutateAsync({ guildId, payload })}
+        />
+
+        <ChannelFormModal
+          open={channelModal !== null}
+          mode={channelModal?.mode ?? 'create'}
+          channel={channelModal?.channel ?? null}
+          isPending={createChannelMutation.isPending || editChannelMutation.isPending}
+          onClose={() => setChannelModal(null)}
+          onSubmit={async (payload) => {
+            if (!channelModal) return
+            if (channelModal.mode === 'create' && activeGuildId) {
+              await createChannelMutation.mutateAsync({ guildId: activeGuildId, payload })
+            } else if (channelModal.mode === 'edit' && channelModal.channel) {
+              await editChannelMutation.mutateAsync({ channelId: channelModal.channel.id, payload })
+            }
+          }}
+        />
+
+        <ConfirmActionModal
+          open={confirmState !== null}
+          title={
+            confirmState?.kind === 'delete-channel'
+              ? `Xóa kênh #${confirmState.channel.name}`
+              : confirmState?.kind === 'leave-guild'
+                ? `Rời khỏi ${confirmState.guildName}`
+                : confirmState?.kind === 'delete-guild'
+                  ? `Xóa server ${confirmState.guildName}`
+                  : ''
           }
-        }}
-      />
-
-      <ConfirmActionModal
-        open={confirmState !== null}
-        title={
-          confirmState?.kind === 'delete-channel'
-            ? `Xóa kênh #${confirmState.channel.name}`
-            : confirmState?.kind === 'leave-guild'
-              ? `Rời khỏi ${confirmState.guildName}`
-              : confirmState?.kind === 'delete-guild'
-                ? `Xóa server ${confirmState.guildName}`
-                : ''
-        }
-        description={
-          confirmState?.kind === 'delete-channel'
-            ? `Bạn có chắc muốn xóa kênh #${confirmState.channel.name}? Hành động này sẽ xóa toàn bộ lịch sử kênh.`
-            : confirmState?.kind === 'leave-guild'
-              ? `Bạn sẽ rời khỏi server "${confirmState.guildName}" và cần mã mời mới nếu muốn tham gia lại.`
-              : confirmState?.kind === 'delete-guild'
-                ? `Bạn có chắc muốn xóa vĩnh viễn server "${confirmState.guildName}"? Mọi kênh và thành viên đều bị xóa.`
-                : ''
-        }
-        confirmLabel={
-          confirmState?.kind === 'leave-guild' ? 'Rời server' : 'Xác nhận xóa'
-        }
-        isPending={
-          deleteChannelMutation.isPending ||
-          leaveGuildMutation.isPending ||
-          deleteGuildMutation.isPending
-        }
-        onClose={() => setConfirmState(null)}
-        onConfirm={async () => {
-          if (!confirmState) return
-          if (confirmState.kind === 'delete-channel') {
-            await deleteChannelMutation.mutateAsync(confirmState.channel)
-          } else if (confirmState.kind === 'leave-guild') {
-            await leaveGuildMutation.mutateAsync(confirmState.guildId)
-          } else if (confirmState.kind === 'delete-guild') {
-            await deleteGuildMutation.mutateAsync(confirmState.guildId)
+          description={
+            confirmState?.kind === 'delete-channel'
+              ? `Bạn có chắc muốn xóa kênh #${confirmState.channel.name}? Hành động này sẽ xóa toàn bộ lịch sử kênh.`
+              : confirmState?.kind === 'leave-guild'
+                ? `Bạn sẽ rời khỏi server "${confirmState.guildName}" và cần mã mời mới nếu muốn tham gia lại.`
+                : confirmState?.kind === 'delete-guild'
+                  ? `Bạn có chắc muốn xóa vĩnh viễn server "${confirmState.guildName}"? Mọi kênh và thành viên đều bị xóa.`
+                  : ''
           }
-        }}
-      />
+          confirmLabel={
+            confirmState?.kind === 'leave-guild' ? 'Rời server' : 'Xác nhận xóa'
+          }
+          isPending={
+            deleteChannelMutation.isPending ||
+            leaveGuildMutation.isPending ||
+            deleteGuildMutation.isPending
+          }
+          onClose={() => setConfirmState(null)}
+          onConfirm={async () => {
+            if (!confirmState) return
+            if (confirmState.kind === 'delete-channel') {
+              await deleteChannelMutation.mutateAsync(confirmState.channel)
+            } else if (confirmState.kind === 'leave-guild') {
+              await leaveGuildMutation.mutateAsync(confirmState.guildId)
+            } else if (confirmState.kind === 'delete-guild') {
+              await deleteGuildMutation.mutateAsync(confirmState.guildId)
+            }
+          }}
+        />
       </div>
     </div>
   )
