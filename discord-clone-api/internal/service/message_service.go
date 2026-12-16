@@ -108,6 +108,9 @@ func (s *MessageService) authorizeChannel(
 		return nil, nil, participants, nil
 	}
 
+	if ch.Type == domain.ChannelTypeVoice {
+		return nil, nil, nil, domain.NewError(domain.ErrValidation, "INVALID_CHANNEL_TYPE", "voice channels do not support text messages")
+	}
 	if ch.GuildID == nil {
 		return nil, nil, nil, domain.NewError(domain.ErrNotFound, "CHANNEL_NOT_FOUND", "channel not found")
 	}

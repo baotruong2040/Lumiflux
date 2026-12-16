@@ -12,6 +12,8 @@ import {
 import type { MessagesInfiniteData } from '../chat/utils/messageHelpers'
 import { useDmStore } from '../dm/dmStore'
 import { useNotificationStore } from '../notifications/notificationStore'
+import { voiceManager } from '../voice/VoiceManager'
+import { useVoiceStore } from '../voice/voiceStore'
 import { useWorkspaceStore } from '../workspace/store/workspaceStore'
 import { useTypingStore } from './typingStore'
 
@@ -151,6 +153,10 @@ export function applyGatewayEventToCache(
       )
       queryClient.removeQueries({ queryKey: ['messages', channel.id] })
       useTypingStore.getState().clearChannel(channel.id)
+      useVoiceStore.getState().clearChannel(guildId, channel.id)
+      if (useVoiceStore.getState().activeChannelId === channel.id) {
+        voiceManager.leave({ sendFrame: false })
+      }
       return
     }
 
@@ -208,23 +214,34 @@ export function applyGatewayEventToCache(
       queryClient.setQueryData<GuildMember[]>(['members', guildId], (old) =>
         old ? old.filter((m) => m.userId !== user.id) : old,
       )
+      useVoiceStore.getState().applyVoiceStateUpdate(guildId, user.id, null, null)
       if (currentUserId && user.id === currentUserId) {
+        useVoiceStore.getState().clearGuild(guildId)
+        if (useVoiceStore.getState().activeGuildId === guildId) {
+          voiceManager.leave({ sendFrame: false })
+        }
         queryClient.setQueryData<Guild[]>(['guilds'], (old) =>
           old ? old.filter((g) => g.id !== guildId) : old,
         )
         queryClient.removeQueries({ queryKey: ['channels', guildId] })
         queryClient.removeQueries({ queryKey: ['members', guildId] })
+        queryClient.removeQueries({ queryKey: ['voice-states', guildId] })
       }
       return
     }
 
     case 'GUILD_DELETE': {
       const { guildId } = event.d
+      useVoiceStore.getState().clearGuild(guildId)
+      if (useVoiceStore.getState().activeGuildId === guildId) {
+        voiceManager.leave({ sendFrame: false })
+      }
       queryClient.setQueryData<Guild[]>(['guilds'], (old) =>
         old ? old.filter((g) => g.id !== guildId) : old,
       )
       queryClient.removeQueries({ queryKey: ['channels', guildId] })
       queryClient.removeQueries({ queryKey: ['members', guildId] })
+      queryClient.removeQueries({ queryKey: ['voice-states', guildId] })
       return
     }
 
@@ -247,7 +264,37 @@ export function applyGatewayEventToCache(
       return
     }
 
-    case 'READY':
+    case 'VOICE_JOINED': {
+      voiceManager.handleVoiceJoined(event.d, currentUserId)
+      return
+    }
+
+    case 'VOICE_STATE_UPDATE': {
+      voiceManager.handleVoiceStateUpdate(
+        event.d.guildId,
+        event.d.userId,
+        event.d.channelId,
+        event.d.state,
+        currentUserId,
+      )
+      return
+    }
+
+    case 'VOICE_SPEAKING': {
+      useVoiceStore.getState().setUserSpeaking(event.d.userId, event.d.speaking)
+      return
+    }
+
+    case 'VOICE_SIGNAL': {
+      void voiceManager.handleSignal(event.d, currentUserId)
+      return
+    }
+
+    case 'READY': {
+      voiceManager.onGatewayReady(event.d.sessionId, currentUserId)
+      return
+    }
+
     case 'HEARTBEAT_ACK':
     case 'ERROR':
       return
@@ -260,4 +307,5 @@ export function handleGatewayResync(queryClient: QueryClient): void {
   void queryClient.invalidateQueries({ queryKey: ['members'] })
   void queryClient.invalidateQueries({ queryKey: ['messages'] })
   void queryClient.invalidateQueries({ queryKey: ['dms'] })
+  void queryClient.invalidateQueries({ queryKey: ['voice-states'] })
 }

@@ -635,3 +635,29 @@ func TestMessageService_SearchGuildMessages(t *testing.T) {
 	require.Len(t, filtered, 1)
 	assert.Equal(t, m2.ID, filtered[0].Message.ID)
 }
+
+func TestMessageService_ForbidsVoiceChannelMessages(t *testing.T) {
+	ctx := context.Background()
+	guilds := newStubGuildRepo()
+	channels := newStubChannelRepo()
+	guildSvc := NewGuildService(guilds, nil, nil, nil)
+	channelSvc := NewChannelService(guilds, channels, nil)
+
+	ownerID, _ := idgen.NewUUIDv7()
+	guilds.seedUser(ownerID, "voice_msg_owner")
+	guild, err := guildSvc.CreateGuild(ctx, ownerID, CreateGuildInput{Name: "Voice Guard Guild"})
+	require.NoError(t, err)
+
+	voiceType := domain.ChannelTypeVoice
+	voiceCh, err := channelSvc.CreateChannel(ctx, ownerID, guild.ID, CreateChannelInput{Name: "voice-room", Type: &voiceType})
+	require.NoError(t, err)
+
+	svc := NewMessageService(guilds, channels, newStubMessageRepo(guilds.users), newStubRateLimiter(), nil, 30, 10*time.Second)
+
+	_, err = svc.ListMessages(ctx, ownerID, voiceCh.ID, ListMessagesInput{})
+	assert.ErrorIs(t, err, domain.ErrValidation)
+
+	_, err = svc.SendMessage(ctx, ownerID, voiceCh.ID, SendMessageInput{Content: "should fail"})
+	assert.ErrorIs(t, err, domain.ErrValidation)
+}
+

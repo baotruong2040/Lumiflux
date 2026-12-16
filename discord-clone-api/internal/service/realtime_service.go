@@ -157,6 +157,9 @@ func (s *RealtimeService) HandleTypingStart(ctx context.Context, userID, channel
 		return nil
 	}
 
+	if ch.Type == domain.ChannelTypeVoice {
+		return domain.NewError(domain.ErrValidation, "INVALID_CHANNEL_TYPE", "voice channels do not support typing indicators")
+	}
 	if ch.GuildID == nil {
 		return domain.NewError(domain.ErrNotFound, "CHANNEL_NOT_FOUND", "channel not found")
 	}

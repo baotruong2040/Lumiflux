@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import { channelApi, dmApi, guildApi } from '../../../core/api'
+import { channelApi, dmApi, guildApi, voiceApi } from '../../../core/api'
 import type { Channel, GuildMember, GuildRole } from '../../../core/api'
 import { gatewayClient } from '../../../core/gateway'
 import { useAuthStore } from '../../auth/store/authStore'
@@ -10,6 +10,8 @@ import { DirectMessageSidebar } from '../../dm/components/DirectMessageSidebar'
 import { StartDmModal } from '../../dm/components/StartDmModal'
 import { getTotalDmUnread, useDmStore } from '../../dm/dmStore'
 import { useGatewayConnection } from '../../realtime/useGatewayConnection'
+import { voiceManager } from '../../voice/VoiceManager'
+import { useVoiceStore } from '../../voice/voiceStore'
 import { ChannelSidebar } from '../components/ChannelSidebar'
 import { ChatArea } from '../components/ChatArea'
 import { ServerBar } from '../components/ServerBar'
@@ -34,7 +36,7 @@ type ConfirmState =
   | null
 
 type ChannelModalState =
-  | { mode: 'create'; channel: null }
+  | { mode: 'create'; channel: null; defaultType: 0 | 1 }
   | { mode: 'edit'; channel: Channel }
   | null
 
@@ -200,8 +202,25 @@ export function WorkspacePage() {
     enabled: !isDmMode && Boolean(activeGuildId),
   })
 
+  const voiceStatesQuery = useQuery({
+    queryKey: ['voice-states', activeGuildId],
+    queryFn: () => voiceApi.listGuildVoiceStates(activeGuildId!),
+    enabled: !isDmMode && Boolean(activeGuildId),
+  })
+
   const channels = useMemo(() => channelsQuery.data ?? [], [channelsQuery.data])
   const members = useMemo(() => membersQuery.data ?? [], [membersQuery.data])
+
+  useEffect(() => {
+    if (!activeGuildId || !voiceStatesQuery.data) return
+    useVoiceStore
+      .getState()
+      .hydrateGuildVoiceStates(
+        activeGuildId,
+        voiceStatesQuery.data.states,
+        voiceStatesQuery.data.iceServers,
+      )
+  }, [activeGuildId, voiceStatesQuery.data])
 
   const activeDm = useMemo(() => {
     if (!isDmMode || dms.length === 0) return null
@@ -238,7 +257,7 @@ export function WorkspacePage() {
       const matched = channels.find((c) => c.id === routeChannelId)
       if (matched) return matched
     }
-    return channels.find((c) => c.name === 'general') ?? channels[0]
+    return channels.find((c) => c.name === 'general') ?? channels.find((c) => c.type !== 1) ?? channels[0]
   }, [channels, routeChannelId])
 
   const activeDmChannel: Channel | null = useMemo(() => {
@@ -388,8 +407,13 @@ export function WorkspacePage() {
   })
 
   const createChannelMutation = useMutation({
-    mutationFn: ({ guildId, payload }: { guildId: string; payload: { name: string; topic: string | null } }) =>
-      channelApi.createChannel(guildId, payload),
+    mutationFn: ({
+      guildId,
+      payload,
+    }: {
+      guildId: string
+      payload: { name: string; type?: number; topic: string | null }
+    }) => channelApi.createChannel(guildId, payload),
     onSuccess: async (created) => {
       await queryClient.invalidateQueries({ queryKey: ['channels', created.guildId] })
       setMobileNavOpen(false)
@@ -408,10 +432,19 @@ export function WorkspacePage() {
   const deleteChannelMutation = useMutation({
     mutationFn: (channel: Channel) => channelApi.deleteChannel(channel.id),
     onSuccess: async (_, deleted) => {
+      if (deleted.guildId) {
+        useVoiceStore.getState().clearChannel(deleted.guildId, deleted.id)
+      }
+      if (useVoiceStore.getState().activeChannelId === deleted.id) {
+        voiceManager.leave({ sendFrame: false })
+      }
       const remaining = channels.filter((c) => c.id !== deleted.id)
       await queryClient.invalidateQueries({ queryKey: ['channels', deleted.guildId] })
       if (activeChannelId === deleted.id) {
-        const nextChannel = remaining.find((c) => c.name === 'general') ?? remaining[0]
+        const nextChannel =
+          remaining.find((c) => c.name === 'general') ??
+          remaining.find((c) => c.type !== 1) ??
+          remaining[0]
         if (nextChannel) {
           navigate(`/app/guilds/${deleted.guildId}/channels/${nextChannel.id}`, { replace: true })
         } else {
@@ -424,8 +457,13 @@ export function WorkspacePage() {
   const leaveGuildMutation = useMutation({
     mutationFn: (guildId: string) => guildApi.leaveGuild(guildId),
     onSuccess: async (_, leftGuildId) => {
+      useVoiceStore.getState().clearGuild(leftGuildId)
+      if (useVoiceStore.getState().activeGuildId === leftGuildId) {
+        voiceManager.leave({ sendFrame: false })
+      }
       queryClient.removeQueries({ queryKey: ['channels', leftGuildId] })
       queryClient.removeQueries({ queryKey: ['members', leftGuildId] })
+      queryClient.removeQueries({ queryKey: ['voice-states', leftGuildId] })
       await queryClient.invalidateQueries({ queryKey: ['guilds'] })
       const nextGuild = guilds.find((g) => g.id !== leftGuildId)
       navigate(nextGuild ? `/app/guilds/${nextGuild.id}` : '/app', { replace: true })
@@ -435,8 +473,13 @@ export function WorkspacePage() {
   const deleteGuildMutation = useMutation({
     mutationFn: (guildId: string) => guildApi.deleteGuild(guildId),
     onSuccess: async (_, deletedGuildId) => {
+      useVoiceStore.getState().clearGuild(deletedGuildId)
+      if (useVoiceStore.getState().activeGuildId === deletedGuildId) {
+        voiceManager.leave({ sendFrame: false })
+      }
       queryClient.removeQueries({ queryKey: ['channels', deletedGuildId] })
       queryClient.removeQueries({ queryKey: ['members', deletedGuildId] })
+      queryClient.removeQueries({ queryKey: ['voice-states', deletedGuildId] })
       await queryClient.invalidateQueries({ queryKey: ['guilds'] })
       const nextGuild = guilds.find((g) => g.id !== deletedGuildId)
       navigate(nextGuild ? `/app/guilds/${nextGuild.id}` : '/app', { replace: true })
@@ -506,12 +549,19 @@ export function WorkspacePage() {
   }
 
   async function handleLogout() {
+    voiceManager.leave({ sendFrame: true })
     gatewayClient.disconnect()
     await logout()
     queryClient.clear()
     resetWorkspace()
     useDmStore.getState().clearAll()
+    useVoiceStore.getState().clearAll()
     navigate('/login', { replace: true })
+  }
+
+  function openVoiceStage(guildId: string, channelId: string) {
+    setMobileNavOpen(false)
+    navigate(`/app/guilds/${guildId}/channels/${channelId}`)
   }
 
   function closeMobileNavAndRestore() {
@@ -574,6 +624,7 @@ export function WorkspacePage() {
             if (isDrawer) setMobileNavOpen(false)
             setSettingsOpen(true)
           }}
+          onOpenVoiceStage={openVoiceStage}
           onLogout={handleLogout}
           onCloseMobileNav={isDrawer ? closeMobileNavAndRestore : undefined}
         />
@@ -587,15 +638,18 @@ export function WorkspacePage() {
           isLoadingChannels={channelsQuery.isLoading}
           channelsError={channelsQuery.isError}
           onRetryChannels={() => void channelsQuery.refetch()}
-          onSelectChannel={(channelId) => {
+          onSelectChannel={(channel) => {
             if (activeGuildId) {
-              navigate(`/app/guilds/${activeGuildId}/channels/${channelId}`)
+              navigate(`/app/guilds/${activeGuildId}/channels/${channel.id}`)
+              if (channel.type === 1 && user) {
+                void voiceManager.join(activeGuildId, channel.id, channel.name, user.id)
+              }
               if (isDrawer) setMobileNavOpen(false)
             }
           }}
-          onOpenCreateChannel={() => {
+          onOpenCreateChannel={(defaultType = 0) => {
             if (isDrawer) setMobileNavOpen(false)
-            setChannelModal({ mode: 'create', channel: null })
+            setChannelModal({ mode: 'create', channel: null, defaultType })
           }}
           onOpenEditChannel={(channel) => {
             if (isDrawer) setMobileNavOpen(false)
@@ -629,6 +683,7 @@ export function WorkspacePage() {
             if (isDrawer) setMobileNavOpen(false)
             setSettingsOpen(true)
           }}
+          onOpenVoiceStage={openVoiceStage}
           onLogout={handleLogout}
           onCloseMobileNav={isDrawer ? closeMobileNavAndRestore : undefined}
         />
@@ -715,7 +770,7 @@ export function WorkspacePage() {
           onOpenJoinServer={() => setJoinServerOpen(true)}
           onOpenInvite={() => setInviteOpen(true)}
           onOpenSearch={() => setSearchOpen(true)}
-          onOpenCreateChannel={() => setChannelModal({ mode: 'create', channel: null })}
+          onOpenCreateChannel={() => setChannelModal({ mode: 'create', channel: null, defaultType: 0 })}
           onOpenEditChannel={(channel) => setChannelModal({ mode: 'edit', channel })}
           highlightMessageId={
             highlightState && activeChannelId && highlightState.channelId === activeChannelId
@@ -768,6 +823,7 @@ export function WorkspacePage() {
         <ChannelFormModal
           open={channelModal !== null}
           mode={channelModal?.mode ?? 'create'}
+          defaultType={channelModal?.mode === 'create' ? channelModal.defaultType : 0}
           channel={channelModal?.channel ?? null}
           isPending={createChannelMutation.isPending || editChannelMutation.isPending}
           onClose={() => setChannelModal(null)}

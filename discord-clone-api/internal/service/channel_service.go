@@ -14,6 +14,7 @@ import (
 // CreateChannelInput carries fields for creating a channel inside a guild.
 type CreateChannelInput struct {
 	Name  string
+	Type  *int16
 	Topic *string
 }
 
@@ -26,9 +27,10 @@ type UpdateChannelInput struct {
 
 // ChannelService implements guild channel CRUD with membership and owner/admin RBAC checks.
 type ChannelService struct {
-	guilds    domain.GuildRepository
-	channels  domain.ChannelRepository
-	publisher domain.ChannelEventPublisher
+	guilds       domain.GuildRepository
+	channels     domain.ChannelRepository
+	publisher    domain.ChannelEventPublisher
+	voiceCleaner domain.VoiceLifecycleCleaner
 }
 
 // NewChannelService constructs a ChannelService.
@@ -47,6 +49,12 @@ func NewChannelService(
 	}
 }
 
+// WithVoiceCleaner attaches a voice cleanup coordinator invoked when voice channels are deleted.
+func (s *ChannelService) WithVoiceCleaner(cleaner domain.VoiceLifecycleCleaner) *ChannelService {
+	s.voiceCleaner = cleaner
+	return s
+}
+
 // ListChannels returns all channels in guildID for members of that guild.
 func (s *ChannelService) ListChannels(ctx context.Context, userID, guildID uuid.UUID) ([]domain.Channel, error) {
 	if _, _, err := loadGuildAndMember(ctx, s.guilds, userID, guildID); err != nil {
@@ -55,7 +63,7 @@ func (s *ChannelService) ListChannels(ctx context.Context, userID, guildID uuid.
 	return s.channels.ListByGuild(ctx, guildID)
 }
 
-// CreateChannel creates a text channel inside guildID; only owner or admin is permitted.
+// CreateChannel creates a text (type 0) or voice (type 1) channel inside guildID; only owner or admin is permitted.
 func (s *ChannelService) CreateChannel(ctx context.Context, userID, guildID uuid.UUID, input CreateChannelInput) (*domain.Channel, error) {
 	_, member, err := loadGuildAndMember(ctx, s.guilds, userID, guildID)
 	if err != nil {
@@ -63,6 +71,16 @@ func (s *ChannelService) CreateChannel(ctx context.Context, userID, guildID uuid
 	}
 	if !member.Role.CanManageChannels() {
 		return nil, domain.NewError(domain.ErrForbidden, "FORBIDDEN", "only guild owner or admin can create channels")
+	}
+
+	channelType := domain.ChannelTypeText
+	if input.Type != nil {
+		switch *input.Type {
+		case domain.ChannelTypeText, domain.ChannelTypeVoice:
+			channelType = *input.Type
+		default:
+			return nil, domain.NewError(domain.ErrValidation, "VALIDATION_ERROR", "channel type must be 0 (text) or 1 (voice)")
+		}
 	}
 
 	name, err := validateChannelName(input.Name)
@@ -83,7 +101,7 @@ func (s *ChannelService) CreateChannel(ctx context.Context, userID, guildID uuid
 		ID:      channelID,
 		GuildID: &guildID,
 		Name:    name,
-		Type:    domain.ChannelTypeText,
+		Type:    channelType,
 		Topic:   topic,
 	}
 	if err := s.channels.Create(ctx, ch); err != nil {
@@ -159,6 +177,9 @@ func (s *ChannelService) DeleteChannel(ctx context.Context, userID, channelID uu
 
 	if err := s.channels.Delete(ctx, channelID); err != nil {
 		return err
+	}
+	if s.voiceCleaner != nil && ch.Type == domain.ChannelTypeVoice {
+		s.voiceCleaner.HandleChannelDelete(ctx, *ch.GuildID, channelID)
 	}
 	s.publisher.PublishChannelDelete(ctx, *ch.GuildID, *ch)
 	return nil

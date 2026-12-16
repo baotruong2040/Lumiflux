@@ -9,7 +9,7 @@ import {
   formatWorkspaceError,
   joinGuildSchema,
 } from '../utils/workspaceHelpers'
-import { AlertCircleIcon, CheckIcon, CopyIcon } from './Icons'
+import { AlertCircleIcon, CheckIcon, CopyIcon, HashIcon, Volume2Icon } from './Icons'
 import { Modal } from './Modal'
 
 export interface CreateServerModalProps {
@@ -479,14 +479,16 @@ export function CreateInviteModal({ open, guild, isPending, onClose, onGenerate 
 export interface ChannelFormModalProps {
   open: boolean
   mode: 'create' | 'edit'
+  defaultType?: 0 | 1
   channel: Channel | null
   isPending: boolean
   onClose: () => void
-  onSubmit: (payload: { name: string; topic: string | null }) => Promise<void>
+  onSubmit: (payload: { name: string; type?: number; topic: string | null }) => Promise<void>
 }
 
 function ChannelFormInner({
   mode,
+  defaultType = 0,
   channel,
   isPending,
   onClose,
@@ -495,6 +497,9 @@ function ChannelFormInner({
   const nameId = useId()
   const topicId = useId()
   const errorId = useId()
+  const [channelType, setChannelType] = useState<number>(
+    mode === 'edit' && channel ? channel.type : defaultType,
+  )
   const [name, setName] = useState(mode === 'edit' && channel ? channel.name : '')
   const [topic, setTopic] = useState(mode === 'edit' && channel ? (channel.topic ?? '') : '')
   const [error, setError] = useState<string | null>(null)
@@ -512,6 +517,7 @@ function ChannelFormInner({
     try {
       await onSubmit({
         name: parsed.data.name,
+        ...(mode === 'create' ? { type: channelType } : {}),
         topic: parsed.data.topic ? parsed.data.topic : null,
       })
       onClose()
@@ -529,6 +535,41 @@ function ChannelFormInner({
         </div>
       )}
 
+      {mode === 'create' && (
+        <div className="ws-field" role="radiogroup" aria-label="Loại kênh">
+          <span className="ws-label">Loại kênh</span>
+          <div className="ws-channel-type-grid">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={channelType === 0}
+              className={`ws-channel-type-option ${channelType === 0 ? 'ws-channel-type-option-active' : ''}`}
+              onClick={() => setChannelType(0)}
+            >
+              <HashIcon width={18} height={18} />
+              <span>
+                <span className="ws-channel-type-title">Kênh văn bản</span>
+                <span className="ws-channel-type-desc">Nhắn tin, đính kèm ảnh và phản hồi</span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="radio"
+              aria-checked={channelType === 1}
+              className={`ws-channel-type-option ${channelType === 1 ? 'ws-channel-type-option-active' : ''}`}
+              onClick={() => setChannelType(1)}
+            >
+              <Volume2Icon width={18} height={18} />
+              <span>
+                <span className="ws-channel-type-title">Kênh thoại</span>
+                <span className="ws-channel-type-desc">Trò chuyện giọng nói trực tiếp P2P</span>
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="ws-field">
         <label className="ws-label" htmlFor={nameId}>
           Tên kênh
@@ -537,7 +578,7 @@ function ChannelFormInner({
           id={nameId}
           type="text"
           className={`ws-input${error ? ' ws-input-invalid' : ''}`}
-          placeholder="ten-kenh"
+          placeholder={channelType === 1 ? 'phong-thoai' : 'ten-kenh'}
           value={name}
           onChange={(e) => setName(e.target.value)}
           aria-invalid={Boolean(error)}
@@ -573,12 +614,20 @@ function ChannelFormInner({
   )
 }
 
-export function ChannelFormModal({ open, mode, channel, isPending, onClose, onSubmit }: ChannelFormModalProps) {
+export function ChannelFormModal({
+  open,
+  mode,
+  defaultType = 0,
+  channel,
+  isPending,
+  onClose,
+  onSubmit,
+}: ChannelFormModalProps) {
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title={mode === 'create' ? 'Tạo kênh văn bản' : `Chỉnh sửa #${channel?.name ?? 'kênh'}`}
+      title={mode === 'create' ? 'Tạo kênh mới' : `Chỉnh sửa #${channel?.name ?? 'kênh'}`}
       subtitle={
         mode === 'create'
           ? 'Tên kênh phải là duy nhất trong cùng server.'
@@ -587,8 +636,9 @@ export function ChannelFormModal({ open, mode, channel, isPending, onClose, onSu
     >
       {open && (
         <ChannelFormInner
-          key={`${mode}-${channel?.id ?? 'new'}`}
+          key={`${mode}-${defaultType}-${channel?.id ?? 'new'}`}
           mode={mode}
+          defaultType={defaultType}
           channel={channel}
           isPending={isPending}
           onClose={onClose}
