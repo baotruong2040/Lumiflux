@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	defaultMaxFrameBytes int64 = 8192
+	defaultMaxFrameBytes int64 = 65536
 	defaultWriteWait           = 10 * time.Second
 	defaultPongWait            = 60 * time.Second
 )
@@ -35,6 +35,7 @@ type closeInfo struct {
 type Client struct {
 	hub           *Hub
 	userID        uuid.UUID
+	sessionID     uuid.UUID
 	conn          *websocket.Conn
 	send          chan []byte
 	initialGuilds []uuid.UUID
@@ -79,6 +80,7 @@ func NewClient(
 	return &Client{
 		hub:           hub,
 		userID:        userID,
+		sessionID:     uuid.New(),
 		conn:          conn,
 		send:          make(chan []byte, SendBufferSize),
 		initialGuilds: guildCopy,
@@ -99,6 +101,11 @@ func NewFakeClient(hub *Hub, userID uuid.UUID, initialGuildIDs []uuid.UUID) *Cli
 // UserID returns the authenticated user identifier owning this client session.
 func (c *Client) UserID() uuid.UUID {
 	return c.userID
+}
+
+// SessionID returns the unique WebSocket session identifier for this connection.
+func (c *Client) SessionID() uuid.UUID {
+	return c.sessionID
 }
 
 // Send returns the read-only outbound frame channel for test and benchmark consumers.
@@ -162,6 +169,8 @@ func (c *Client) readPump() {
 			c.hub.HandleHeartbeat(c)
 		case EventTypingStart:
 			c.hub.HandleTypingStart(c, frame.D)
+		case EventVoiceJoin, EventVoiceLeave, EventVoiceState, EventVoiceSignal, EventVoiceSpeaking:
+			c.hub.HandleVoiceEvent(c, frame.T, frame.D)
 		default:
 			c.hub.SendError(c, "UNKNOWN_EVENT", "unsupported websocket event type")
 		}

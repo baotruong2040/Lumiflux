@@ -10,6 +10,7 @@ import (
 // CreateChannelRequest represents the JSON body for POST /api/v1/guilds/:guildId/channels.
 type CreateChannelRequest struct {
 	Name  string  `json:"name"`
+	Type  *int16  `json:"type"`
 	Topic *string `json:"topic"`
 }
 

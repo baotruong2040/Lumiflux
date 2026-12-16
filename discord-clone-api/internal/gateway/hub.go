@@ -82,6 +82,9 @@ type Hub struct {
 	onUserOffline     func(userID uuid.UUID, guildIDs []uuid.UUID)
 	onHeartbeat       func(userID uuid.UUID)
 	onTypingStart     func(client *Client, data json.RawMessage)
+	onVoiceHeartbeat  func(userID, sessionID uuid.UUID)
+	onVoiceDisconnect func(userID, sessionID uuid.UUID)
+	onVoiceEvent      func(client *Client, eventType string, data json.RawMessage)
 	onChannelsAdded   func(channels []string)
 	onChannelsRemoved func(channels []string)
 }
@@ -137,6 +140,27 @@ func (h *Hub) SetHeartbeatHook(fn func(userID uuid.UUID)) {
 func (h *Hub) SetTypingHook(fn func(client *Client, data json.RawMessage)) {
 	h.hookMu.Lock()
 	h.onTypingStart = fn
+	h.hookMu.Unlock()
+}
+
+// SetVoiceHeartbeatHook registers an optional callback invoked when a client sends HEARTBEAT.
+func (h *Hub) SetVoiceHeartbeatHook(fn func(userID, sessionID uuid.UUID)) {
+	h.hookMu.Lock()
+	h.onVoiceHeartbeat = fn
+	h.hookMu.Unlock()
+}
+
+// SetVoiceDisconnectHook registers an optional callback invoked whenever a client session unregisters.
+func (h *Hub) SetVoiceDisconnectHook(fn func(userID, sessionID uuid.UUID)) {
+	h.hookMu.Lock()
+	h.onVoiceDisconnect = fn
+	h.hookMu.Unlock()
+}
+
+// SetVoiceEventHook registers an optional callback invoked when a client sends a voice signaling or state frame.
+func (h *Hub) SetVoiceEventHook(fn func(client *Client, eventType string, data json.RawMessage)) {
+	h.hookMu.Lock()
+	h.onVoiceEvent = fn
 	h.hookMu.Unlock()
 }
 
@@ -470,10 +494,15 @@ func (h *Hub) HandleHeartbeat(c *Client) {
 		}
 		h.hookMu.RLock()
 		fn := h.onHeartbeat
+		voiceFn := h.onVoiceHeartbeat
 		h.hookMu.RUnlock()
+		uid := c.userID
+		sid := c.sessionID
 		if fn != nil {
-			uid := c.userID
 			h.dispatchHook(func() { fn(uid) })
+		}
+		if voiceFn != nil && sid != uuid.Nil {
+			h.dispatchHook(func() { voiceFn(uid, sid) })
 		}
 		h.enqueue(c, frame)
 	})
@@ -494,6 +523,25 @@ func (h *Hub) HandleTypingStart(c *Client, data json.RawMessage) {
 		h.hookMu.RUnlock()
 		if fn != nil {
 			h.dispatchHook(func() { fn(c, payloadCopy) })
+		}
+	})
+}
+
+// HandleVoiceEvent forwards inbound VOICE_* client frames to the registered voice hook worker.
+func (h *Hub) HandleVoiceEvent(c *Client, eventType string, data json.RawMessage) {
+	if c == nil || eventType == "" {
+		return
+	}
+	payloadCopy := append(json.RawMessage(nil), data...)
+	h.submitCmd(context.Background(), func() {
+		if _, ok := h.clients[c]; !ok {
+			return
+		}
+		h.hookMu.RLock()
+		fn := h.onVoiceEvent
+		h.hookMu.RUnlock()
+		if fn != nil {
+			h.dispatchHook(func() { fn(c, eventType, payloadCopy) })
 		}
 	})
 }
@@ -693,6 +741,7 @@ func (h *Hub) addClient(c *Client) registerResult {
 
 	readyFrame, err := MarshalFrame(EventReady, ReadyPayload{
 		UserID:              c.userID,
+		SessionID:           c.sessionID,
 		GuildIDs:            guildList,
 		HeartbeatIntervalMs: h.heartbeatInterval.Milliseconds(),
 	})
@@ -758,7 +807,13 @@ func (h *Hub) removeClient(c *Client, code int, reason string, emitOffline bool)
 
 	h.hookMu.RLock()
 	onOffline := h.onUserOffline
+	onVoiceDisconnect := h.onVoiceDisconnect
 	h.hookMu.RUnlock()
+	if emitOffline && c.userID != uuid.Nil && c.sessionID != uuid.Nil && onVoiceDisconnect != nil {
+		uid := c.userID
+		sid := c.sessionID
+		h.dispatchHook(func() { onVoiceDisconnect(uid, sid) })
+	}
 	if emitOffline && lastSessionClosed && onOffline != nil {
 		uid := c.userID
 		h.dispatchHook(func() { onOffline(uid, guildList) })

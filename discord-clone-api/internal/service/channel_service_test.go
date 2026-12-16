@@ -272,3 +272,40 @@ func TestChannelService_ValidationAndDuplicates(t *testing.T) {
 	_, err = svc.UpdateChannel(ctx, ownerID, ch.ID, UpdateChannelInput{Name: &dupName})
 	assert.ErrorIs(t, err, domain.ErrConflict)
 }
+
+type recordingVoiceCleaner struct {
+	mu             sync.Mutex
+	deletedChanIDs []uuid.UUID
+}
+
+func (c *recordingVoiceCleaner) HandleChannelDelete(_ context.Context, _, channelID uuid.UUID) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.deletedChanIDs = append(c.deletedChanIDs, channelID)
+}
+
+func (*recordingVoiceCleaner) HandleGuildDelete(context.Context, uuid.UUID) {}
+
+func (*recordingVoiceCleaner) HandleGuildMemberRemove(context.Context, uuid.UUID, uuid.UUID) {}
+
+func TestChannelService_VoiceChannelCreateAndDeleteCleanup(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _, _, guildID, ownerID, _, _, _ := setupChannelTestEnv(t)
+	cleaner := &recordingVoiceCleaner{}
+	svc.WithVoiceCleaner(cleaner)
+
+	badType := int16(99)
+	_, err := svc.CreateChannel(ctx, ownerID, guildID, CreateChannelInput{Name: "invalid-kind", Type: &badType})
+	assert.ErrorIs(t, err, domain.ErrValidation)
+
+	voiceType := domain.ChannelTypeVoice
+	voiceCh, err := svc.CreateChannel(ctx, ownerID, guildID, CreateChannelInput{Name: "Voice Lounge", Type: &voiceType})
+	require.NoError(t, err)
+	assert.Equal(t, domain.ChannelTypeVoice, voiceCh.Type)
+
+	require.NoError(t, svc.DeleteChannel(ctx, ownerID, voiceCh.ID))
+	cleaner.mu.Lock()
+	defer cleaner.mu.Unlock()
+	assert.Equal(t, []uuid.UUID{voiceCh.ID}, cleaner.deletedChanIDs)
+}
+

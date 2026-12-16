@@ -41,9 +41,14 @@ type Config struct {
 	MinIOEndpoint       string
 	MinIOAccessKey      string
 	MinIOSecretKey      string
-	MinIOBucket         string
-	MinIOUseSSL         bool
-	AttachmentMaxBytes  int64
+	MinIOBucket          string
+	MinIOUseSSL          bool
+	AttachmentMaxBytes   int64
+	VoiceMaxParticipants int
+	VoiceStateTTL        time.Duration
+	VoiceICEServers      []string
+	VoiceTURNUsername    string
+	VoiceTURNCredential  string
 }
 
 // Addr returns the HTTP listen address formatted as "host:port" (or ":port" when Host is empty).
@@ -115,6 +120,14 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	voiceMaxParticipants, err := getEnvInt("VOICE_MAX_PARTICIPANTS", 16)
+	if err != nil {
+		return nil, err
+	}
+	voiceStateTTL, err := getEnvDuration("VOICE_STATE_TTL", 90*time.Second)
+	if err != nil {
+		return nil, err
+	}
 
 	appEnv := getEnvString("APP_ENV", "development")
 	defaultHost := "127.0.0.1"
@@ -123,34 +136,39 @@ func Load() (*Config, error) {
 	}
 
 	cfg := &Config{
-		AppEnv:              appEnv,
-		Host:                getEnvString("HOST", defaultHost),
-		Port:                getEnvString("PORT", "8080"),
-		LogLevel:            getEnvString("LOG_LEVEL", "info"),
-		DatabaseURL:         getEnvString("DATABASE_URL", "postgres://discord:discord_secret_dev@localhost:5432/discord_clone?sslmode=disable"),
-		RedisAddr:           getEnvString("REDIS_ADDR", "localhost:6379"),
-		RedisPassword:       getEnvString("REDIS_PASSWORD", ""),
-		RedisDB:             redisDB,
-		JWTSecret:           getEnvString("JWT_SECRET", defaultDevJWTSecret),
-		AccessTokenTTL:      accessTTL,
-		RefreshTokenTTL:     refreshTTL,
-		BcryptCost:          bcryptCost,
-		CORSAllowedOrigins:  getEnvCSV("CORS_ALLOWED_ORIGINS", []string{"http://localhost:5173", "http://127.0.0.1:5173", "tauri://localhost", "http://tauri.localhost", "https://tauri.localhost"}),
-		LoginRateLimit:      loginRateLimit,
-		LoginRateWindow:     loginRateWindow,
-		MessageRateLimit:    messageRateLimit,
-		MessageRateWindow:   messageRateWindow,
-		WSTicketTTL:         wsTicketTTL,
-		WSHeartbeatInterval: wsHeartbeatInterval,
-		ShutdownTimeout:     shutdownTimeout,
-		StorageDriver:       strings.ToLower(strings.TrimSpace(getEnvString("STORAGE_DRIVER", "local"))),
-		StorageLocalDir:     getEnvString("STORAGE_LOCAL_DIR", "/tmp/lumiflux-uploads"),
-		MinIOEndpoint:       getEnvString("MINIO_ENDPOINT", "127.0.0.1:9000"),
-		MinIOAccessKey:      getEnvString("MINIO_ACCESS_KEY", "lumiflux_minio"),
-		MinIOSecretKey:      getEnvString("MINIO_SECRET_KEY", "lumiflux_minio_secret"),
-		MinIOBucket:         getEnvString("MINIO_BUCKET", "lumiflux-attachments"),
-		MinIOUseSSL:         minioUseSSL,
-		AttachmentMaxBytes:  attachmentMaxBytes,
+		AppEnv:               appEnv,
+		Host:                 getEnvString("HOST", defaultHost),
+		Port:                 getEnvString("PORT", "8080"),
+		LogLevel:             getEnvString("LOG_LEVEL", "info"),
+		DatabaseURL:          getEnvString("DATABASE_URL", "postgres://discord:discord_secret_dev@localhost:5432/discord_clone?sslmode=disable"),
+		RedisAddr:            getEnvString("REDIS_ADDR", "localhost:6379"),
+		RedisPassword:        getEnvString("REDIS_PASSWORD", ""),
+		RedisDB:              redisDB,
+		JWTSecret:            getEnvString("JWT_SECRET", defaultDevJWTSecret),
+		AccessTokenTTL:       accessTTL,
+		RefreshTokenTTL:      refreshTTL,
+		BcryptCost:           bcryptCost,
+		CORSAllowedOrigins:   getEnvCSV("CORS_ALLOWED_ORIGINS", []string{"http://localhost:5173", "http://127.0.0.1:5173", "tauri://localhost", "http://tauri.localhost", "https://tauri.localhost"}),
+		LoginRateLimit:       loginRateLimit,
+		LoginRateWindow:      loginRateWindow,
+		MessageRateLimit:     messageRateLimit,
+		MessageRateWindow:    messageRateWindow,
+		WSTicketTTL:          wsTicketTTL,
+		WSHeartbeatInterval:  wsHeartbeatInterval,
+		ShutdownTimeout:      shutdownTimeout,
+		StorageDriver:        strings.ToLower(strings.TrimSpace(getEnvString("STORAGE_DRIVER", "local"))),
+		StorageLocalDir:      getEnvString("STORAGE_LOCAL_DIR", "/tmp/lumiflux-uploads"),
+		MinIOEndpoint:        getEnvString("MINIO_ENDPOINT", "127.0.0.1:9000"),
+		MinIOAccessKey:       getEnvString("MINIO_ACCESS_KEY", "lumiflux_minio"),
+		MinIOSecretKey:       getEnvString("MINIO_SECRET_KEY", "lumiflux_minio_secret"),
+		MinIOBucket:          getEnvString("MINIO_BUCKET", "lumiflux-attachments"),
+		MinIOUseSSL:          minioUseSSL,
+		AttachmentMaxBytes:   attachmentMaxBytes,
+		VoiceMaxParticipants: voiceMaxParticipants,
+		VoiceStateTTL:        voiceStateTTL,
+		VoiceICEServers:      getEnvCSV("VOICE_ICE_SERVERS", []string{"stun:stun.l.google.com:19302"}),
+		VoiceTURNUsername:    strings.TrimSpace(getEnvString("VOICE_TURN_USERNAME", "")),
+		VoiceTURNCredential:  strings.TrimSpace(getEnvString("VOICE_TURN_CREDENTIAL", "")),
 	}
 
 	if err := cfg.validate(); err != nil {
@@ -227,6 +245,12 @@ func (c *Config) validate() error {
 	}
 	if c.AttachmentMaxBytes <= 0 {
 		return errors.New("ATTACHMENT_MAX_BYTES must be positive")
+	}
+	if c.VoiceMaxParticipants <= 0 {
+		return errors.New("VOICE_MAX_PARTICIPANTS must be positive")
+	}
+	if c.VoiceStateTTL <= 0 {
+		return errors.New("VOICE_STATE_TTL must be positive")
 	}
 	return nil
 }
