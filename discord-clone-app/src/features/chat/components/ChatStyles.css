@@ -455,6 +455,12 @@
   .chat-message-item {
     gap: 10px;
     padding: 8px;
+    flex-wrap: wrap;
+  }
+
+  .chat-message-body {
+    flex: 1 1 calc(100% - 56px);
+    min-width: 0;
   }
 
   .chat-message-grouped {
@@ -464,12 +470,14 @@
 
   .chat-message-toolbar {
     position: static;
-    margin-left: auto;
-    align-self: flex-start;
+    flex: 0 0 auto;
+    width: calc(100% - 48px);
+    margin-left: 48px;
+    justify-content: flex-start;
     box-shadow: none;
     background-color: transparent;
     border: none;
-    padding: 0;
+    padding: 2px 0 0;
     opacity: 1;
     pointer-events: auto;
   }

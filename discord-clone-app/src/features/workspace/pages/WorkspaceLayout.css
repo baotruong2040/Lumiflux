@@ -773,6 +773,7 @@
 }
 
 .ws-chat-header-left {
+  flex: 1;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1328,6 +1329,16 @@
   }
 }
 
+@media (max-width: 900px) {
+  .ws-header-btn {
+    padding: 8px 10px;
+  }
+
+  .ws-header-btn-label {
+    display: none;
+  }
+}
+
 @media (hover: none), (max-width: 719px) {
   .ws-channel-actions {
     opacity: 1;
@@ -1348,10 +1359,6 @@
     min-width: 44px;
     min-height: 44px;
     padding: 8px 10px;
-  }
-
-  .ws-header-btn-label {
-    display: none;
   }
 
   .ws-channel-btn {

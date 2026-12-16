@@ -6,6 +6,7 @@ import {
   AlertCircleIcon,
   EditIcon,
   HashIcon,
+  MessageCircleIcon,
   RefreshIcon,
   ReplyIcon,
   SmileIcon,
@@ -339,13 +340,19 @@ export function MessageList({
     }
   }
 
+  const isDmChannel = channel.type === 2
+
   return (
     <>
       <div
         ref={scrollContainerRef}
         className="chat-list-scroll"
         onScroll={handleScroll}
-        aria-label={`Lịch sử tin nhắn kênh #${channel.name}`}
+        aria-label={
+          isDmChannel
+            ? `Lịch sử tin nhắn trực tiếp với ${channel.name}`
+            : `Lịch sử tin nhắn kênh #${channel.name}`
+        }
       >
         {hasNextPage && (
           <div className="chat-load-more-bar">
@@ -363,15 +370,25 @@ export function MessageList({
         {!hasNextPage && !isLoading && (
           <div className="ws-channel-hero chat-channel-hero">
             <div className="ws-channel-hero-icon">
-              <HashIcon width={28} height={28} />
+              {isDmChannel ? (
+                <MessageCircleIcon width={28} height={28} />
+              ) : (
+                <HashIcon width={28} height={28} />
+              )}
             </div>
-            <h2 className="ws-channel-hero-title">Chào mừng đến với #{channel.name}</h2>
+            <h2 className="ws-channel-hero-title">
+              {isDmChannel ? channel.name : `Chào mừng đến với #${channel.name}`}
+            </h2>
             <p className="ws-channel-hero-desc">
-              {channel.topic
+              {isDmChannel
                 ? channel.topic
-                : `Đây là điểm khởi đầu của kênh #${channel.name} thuộc server ${guildName}.`}
+                  ? `Đây là phần mở đầu cuộc trò chuyện trực tiếp với ${channel.name} (${channel.topic}).`
+                  : `Đây là phần mở đầu cuộc trò chuyện trực tiếp với ${channel.name}.`
+                : channel.topic
+                  ? channel.topic
+                  : `Đây là điểm khởi đầu của kênh #${channel.name} thuộc server ${guildName}.`}
             </p>
-            {canManageChannels && (
+            {!isDmChannel && canManageChannels && (
               <button
                 type="button"
                 className="ws-inline-link-btn"
