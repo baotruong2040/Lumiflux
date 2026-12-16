@@ -1,5 +1,8 @@
 import { useId, useRef, useState } from 'react'
 import type { ChangeEvent, FormEvent, KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { shouldDisablePixelCursor } from '../../../cursor/cursorManifest'
+import type { CursorPackId } from '../../../cursor/cursorManifest'
+import { useCursorStore } from '../../../cursor/cursorStore'
 import {
   PRESET_THEME_METADATA,
   exportThemeJson,
@@ -15,7 +18,7 @@ export interface SettingsModalProps {
   onClose: () => void
 }
 
-type SettingsTabId = 'appearance'
+type SettingsTabId = 'appearance' | 'cursor'
 
 function buildSampleCustomJson(preset: PresetThemeId): string {
   const meta = PRESET_THEME_METADATA.find((p) => p.id === preset)
@@ -23,9 +26,18 @@ function buildSampleCustomJson(preset: PresetThemeId): string {
   return exportThemeJson('Custom Lumiflux', base)
 }
 
+function queryMedia(query: string): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false
+  }
+  return window.matchMedia(query).matches
+}
+
 function SettingsModalBody() {
   const tabIdAppearance = useId()
   const panelIdAppearance = useId()
+  const tabIdCursor = useId()
+  const panelIdCursor = useId()
   const jsonInputId = useId()
   const fileInputId = useId()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
@@ -38,6 +50,13 @@ function SettingsModalBody() {
   const setTheme = useThemeStore((s) => s.setTheme)
   const applyCustomTheme = useThemeStore((s) => s.applyCustomTheme)
   const resetCustomTheme = useThemeStore((s) => s.resetCustomTheme)
+
+  const cursorPack = useCursorStore((s) => s.packId)
+  const setCursorPack = useCursorStore((s) => s.setPackId)
+
+  const isCoarsePointer = queryMedia('(pointer: coarse)')
+  const prefersReducedMotion = queryMedia('(prefers-reduced-motion: reduce)')
+  const cursorBlockedByDevice = shouldDisablePixelCursor(isCoarsePointer, prefersReducedMotion)
 
   const [jsonDraft, setJsonDraft] = useState<string>(() =>
     customTheme
@@ -53,6 +72,12 @@ function SettingsModalBody() {
       label: 'Giao diện',
       tabId: tabIdAppearance,
       panelId: panelIdAppearance,
+    },
+    {
+      id: 'cursor',
+      label: 'Con trỏ',
+      tabId: tabIdCursor,
+      panelId: panelIdCursor,
     },
   ]
 
@@ -83,9 +108,10 @@ function SettingsModalBody() {
 
   function handleSelectPreset(presetId: PresetThemeId) {
     setErrors([])
-    setStatusMessage(null)
     setTheme(presetId)
-    setStatusMessage(`Đã chuyển sang giao diện ${PRESET_THEME_METADATA.find((m) => m.id === presetId)?.label ?? presetId}.`)
+    setStatusMessage(
+      `Đã chuyển sang giao diện ${PRESET_THEME_METADATA.find((m) => m.id === presetId)?.label ?? presetId}.`,
+    )
   }
 
   function handleApplyCustom(e: FormEvent<HTMLFormElement>) {
@@ -158,6 +184,10 @@ function SettingsModalBody() {
     resetCustomTheme()
     setJsonDraft(buildSampleCustomJson('lumiflux-dark'))
     setStatusMessage('Đã khôi phục về giao diện Obsidian mặc định.')
+  }
+
+  function handleSelectCursor(nextPack: CursorPackId) {
+    setCursorPack(nextPack)
   }
 
   return (
@@ -312,6 +342,94 @@ function SettingsModalBody() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {activeTab === 'cursor' && (
+        <div
+          id={panelIdCursor}
+          role="tabpanel"
+          aria-labelledby={tabIdCursor}
+          className="ws-settings-section"
+        >
+          <div>
+            <h3 className="ws-settings-heading">Con trỏ chuột Pixel-Art</h3>
+            <p className="ws-settings-desc">
+              Bật gói con trỏ pixel động theo ngữ cảnh (mũi tên, chọn liên kết, nhập văn bản, đang
+              xử lý). Mặc định tắt để tôn trọng con trỏ hệ thống.
+            </p>
+          </div>
+
+          {cursorBlockedByDevice && (
+            <div className="ws-alert ws-alert-info" role="status">
+              <AlertCircleIcon />
+              <span>
+                {isCoarsePointer
+                  ? 'Thiết bị hiện tại dùng màn hình cảm ứng (pointer: coarse), nên con trỏ pixel được tự động tắt.'
+                  : 'Hệ thống đang bật giảm chuyển động (prefers-reduced-motion), nên con trỏ pixel được tự động tắt.'}
+              </span>
+            </div>
+          )}
+
+          <div className="ws-cursor-grid" role="group" aria-label="Chọn kiểu con trỏ chuột">
+            <button
+              type="button"
+              className={`ws-theme-card ${cursorPack === 'system' ? 'ws-theme-card-active' : ''}`}
+              aria-pressed={cursorPack === 'system'}
+              onClick={() => handleSelectCursor('system')}
+            >
+              <div className="ws-theme-card-top">
+                <span className="ws-theme-card-title">Mặc định hệ thống</span>
+                {cursorPack === 'system' && <span className="ws-theme-active-tag">Đang dùng</span>}
+              </div>
+              <span className="ws-theme-card-desc">
+                Giữ nguyên con trỏ chuẩn của hệ điều hành và trình duyệt.
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className={`ws-theme-card ${cursorPack === 'lumiflux-pixel' ? 'ws-theme-card-active' : ''}`}
+              aria-pressed={cursorPack === 'lumiflux-pixel'}
+              onClick={() => handleSelectCursor('lumiflux-pixel')}
+            >
+              <div className="ws-theme-card-top">
+                <span className="ws-theme-card-title">Lumiflux Pixel (Động)</span>
+                {cursorPack === 'lumiflux-pixel' && (
+                  <span className="ws-theme-active-tag">Đang dùng</span>
+                )}
+              </div>
+              <span className="ws-theme-card-desc">
+                Con trỏ pixel 4 trạng thái chạy trên GPU không gây re-render React.
+              </span>
+            </button>
+          </div>
+
+          <div>
+            <p className="ws-label">Xem trước bộ 4 trạng thái sprite</p>
+            <div className="ws-cursor-preview-row">
+              {(
+                [
+                  ['idle', 'Mặc định'],
+                  ['pointer', 'Liên kết / nút'],
+                  ['text', 'Nhập liệu'],
+                  ['busy', 'Đang xử lý'],
+                ] as const
+              ).map(([stateKey, stateLabel]) => (
+                <div key={stateKey} className="ws-cursor-preview-chip">
+                  <span
+                    className="ws-cursor-sprite-sample"
+                    style={{
+                      backgroundImage: `url(/cursors/lumiflux-pixel/${stateKey}.png)`,
+                      backgroundSize: '128px 32px',
+                    }}
+                    aria-hidden="true"
+                  />
+                  <span>{stateLabel}</span>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       )}
     </div>
