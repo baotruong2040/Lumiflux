@@ -9,6 +9,7 @@ import { useGatewayConnection } from '../../realtime/useGatewayConnection'
 import { ChannelSidebar } from '../components/ChannelSidebar'
 import { ChatArea } from '../components/ChatArea'
 import { ServerBar } from '../components/ServerBar'
+import { SettingsModal } from '../components/SettingsModal'
 import {
   ChannelFormModal,
   ConfirmActionModal,
@@ -76,6 +77,7 @@ export function WorkspacePage() {
   const [editServerOpen, setEditServerOpen] = useState(false)
   const [joinServerOpen, setJoinServerOpen] = useState(false)
   const [inviteOpen, setInviteOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [channelModal, setChannelModal] = useState<ChannelModalState>(null)
   const [confirmState, setConfirmState] = useState<ConfirmState>(null)
 
@@ -426,6 +428,10 @@ export function WorkspacePage() {
             setConfirmState({ kind: 'delete-guild', guildId: activeGuild.id, guildName: activeGuild.name })
           }
         }}
+        onOpenSettings={() => {
+          if (isDrawer) setMobileNavOpen(false)
+          setSettingsOpen(true)
+        }}
         onLogout={handleLogout}
         onCloseMobileNav={isDrawer ? closeMobileNavAndRestore : undefined}
       />
@@ -600,6 +606,8 @@ export function WorkspacePage() {
             }
           }}
         />
+
+        <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       </div>
     </div>
   )

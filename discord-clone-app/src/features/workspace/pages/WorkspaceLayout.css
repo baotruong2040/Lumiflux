@@ -669,17 +669,17 @@
 .ws-user-controls {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   flex-shrink: 0;
 }
 
 .ws-user-icon-btn {
-  min-width: 36px;
-  min-height: 36px;
+  min-width: 32px;
+  min-height: 34px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-secondary);
-  padding: 6px;
+  padding: 5px;
   border-radius: var(--radius-xs);
   display: flex;
   align-items: center;
