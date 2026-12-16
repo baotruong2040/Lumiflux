@@ -404,6 +404,7 @@ export function ChatArea({
                 }}
                 onEditMessage={chat.editMessage}
                 onDeleteMessage={chat.deleteMessage}
+                onToggleReaction={chat.toggleReaction}
                 isDeleting={chat.isDeleting}
                 onOpenEditChannel={onOpenEditChannel}
                 onFocusComposer={() => composerInputRef.current?.focus()}

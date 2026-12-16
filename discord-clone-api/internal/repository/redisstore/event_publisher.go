@@ -104,6 +104,14 @@ type messageDeleteEventData struct {
 	GuildID   uuid.UUID `json:"guildId"`
 }
 
+type messageReactionEventData struct {
+	ChannelID uuid.UUID `json:"channelId"`
+	GuildID   uuid.UUID `json:"guildId"`
+	MessageID uuid.UUID `json:"messageId"`
+	UserID    uuid.UUID `json:"userId"`
+	Emoji     string    `json:"emoji"`
+}
+
 type channelEventData struct {
 	GuildID uuid.UUID           `json:"guildId"`
 	Channel eventChannelPayload `json:"channel"`
@@ -189,6 +197,28 @@ func (p *EventPublisher) PublishMessageDelete(ctx context.Context, guildID, chan
 		ID:        messageID,
 		ChannelID: channelID,
 		GuildID:   guildID,
+	})
+}
+
+// PublishMessageReactionAdd broadcasts MESSAGE_REACTION_ADD on guild:{guildID}.
+func (p *EventPublisher) PublishMessageReactionAdd(ctx context.Context, guildID, channelID, messageID, userID uuid.UUID, emoji string) {
+	p.publish(ctx, guildID, "MESSAGE_REACTION_ADD", messageReactionEventData{
+		ChannelID: channelID,
+		GuildID:   guildID,
+		MessageID: messageID,
+		UserID:    userID,
+		Emoji:     emoji,
+	})
+}
+
+// PublishMessageReactionRemove broadcasts MESSAGE_REACTION_REMOVE on guild:{guildID}.
+func (p *EventPublisher) PublishMessageReactionRemove(ctx context.Context, guildID, channelID, messageID, userID uuid.UUID, emoji string) {
+	p.publish(ctx, guildID, "MESSAGE_REACTION_REMOVE", messageReactionEventData{
+		ChannelID: channelID,
+		GuildID:   guildID,
+		MessageID: messageID,
+		UserID:    userID,
+		Emoji:     emoji,
 	})
 }
 

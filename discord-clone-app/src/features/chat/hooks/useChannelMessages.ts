@@ -4,6 +4,8 @@ import { messageApi } from '../../../core/api'
 import type { Message, MessageReplyRef, User } from '../../../core/api'
 import type { ChatMessage } from '../types'
 import {
+  applyReactionAdd,
+  applyReactionRemove,
   flattenPagesChronologically,
   formatChatError,
   generateNonce,
@@ -144,6 +146,37 @@ export function useChannelMessages(channelId: string | null, currentUser: User |
     )
   }
 
+  async function toggleReaction(msg: ChatMessage, emoji: string): Promise<void> {
+    if (!channelId || !currentUser || msg.optimisticStatus) return
+    const alreadyReacted = Boolean(msg.reactions?.some((r) => r.emoji === emoji && r.me))
+
+    if (alreadyReacted) {
+      queryClient.setQueryData<MessagesInfiniteData>(queryKey, (old) =>
+        applyReactionRemove(old, msg.id, emoji, true),
+      )
+      try {
+        await messageApi.removeReaction(channelId, msg.id, emoji)
+      } catch (err) {
+        queryClient.setQueryData<MessagesInfiniteData>(queryKey, (old) =>
+          applyReactionAdd(old, msg.id, emoji, true),
+        )
+        throw err
+      }
+    } else {
+      queryClient.setQueryData<MessagesInfiniteData>(queryKey, (old) =>
+        applyReactionAdd(old, msg.id, emoji, true),
+      )
+      try {
+        await messageApi.addReaction(channelId, msg.id, emoji)
+      } catch (err) {
+        queryClient.setQueryData<MessagesInfiniteData>(queryKey, (old) =>
+          applyReactionRemove(old, msg.id, emoji, true),
+        )
+        throw err
+      }
+    }
+  }
+
   return {
     messages,
     isLoading: messagesQuery.isLoading,
@@ -173,5 +206,6 @@ export function useChannelMessages(channelId: string | null, currentUser: User |
     isEditing: editMutation.isPending,
     deleteMessage: (messageId: string) => deleteMutation.mutateAsync(messageId),
     isDeleting: deleteMutation.isPending,
+    toggleReaction,
   }
 }

@@ -17,15 +17,17 @@ import (
 )
 
 type stubMessageRepo struct {
-	mu       sync.RWMutex
-	messages map[uuid.UUID]domain.Message
-	users    map[uuid.UUID]domain.User
+	mu        sync.RWMutex
+	messages  map[uuid.UUID]domain.Message
+	reactions map[uuid.UUID]map[string]map[uuid.UUID]struct{}
+	users     map[uuid.UUID]domain.User
 }
 
 func newStubMessageRepo(users map[uuid.UUID]domain.User) *stubMessageRepo {
 	return &stubMessageRepo{
-		messages: make(map[uuid.UUID]domain.Message),
-		users:    users,
+		messages:  make(map[uuid.UUID]domain.Message),
+		reactions: make(map[uuid.UUID]map[string]map[uuid.UUID]struct{}),
+		users:     users,
 	}
 }
 
@@ -124,6 +126,71 @@ func (r *stubMessageRepo) SoftDelete(_ context.Context, messageID uuid.UUID) err
 	return nil
 }
 
+func (r *stubMessageRepo) AddReaction(_ context.Context, messageID, userID uuid.UUID, emoji string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	byEmoji, ok := r.reactions[messageID]
+	if !ok {
+		byEmoji = make(map[string]map[uuid.UUID]struct{})
+		r.reactions[messageID] = byEmoji
+	}
+	usersSet, ok := byEmoji[emoji]
+	if !ok {
+		usersSet = make(map[uuid.UUID]struct{})
+		byEmoji[emoji] = usersSet
+	}
+	if _, exists := usersSet[userID]; exists {
+		return false, nil
+	}
+	usersSet[userID] = struct{}{}
+	return true, nil
+}
+
+func (r *stubMessageRepo) RemoveReaction(_ context.Context, messageID, userID uuid.UUID, emoji string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	byEmoji, ok := r.reactions[messageID]
+	if !ok {
+		return false, nil
+	}
+	usersSet, ok := byEmoji[emoji]
+	if !ok {
+		return false, nil
+	}
+	if _, exists := usersSet[userID]; !exists {
+		return false, nil
+	}
+	delete(usersSet, userID)
+	if len(usersSet) == 0 {
+		delete(byEmoji, emoji)
+	}
+	return true, nil
+}
+
+func (r *stubMessageRepo) ListReactionsByMessages(_ context.Context, messageIDs []uuid.UUID, viewerUserID uuid.UUID) (map[uuid.UUID][]domain.MessageReactionSummary, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make(map[uuid.UUID][]domain.MessageReactionSummary)
+	for _, msgID := range messageIDs {
+		byEmoji := r.reactions[msgID]
+		if len(byEmoji) == 0 {
+			continue
+		}
+		var list []domain.MessageReactionSummary
+		for emoji, usersSet := range byEmoji {
+			_, me := usersSet[viewerUserID]
+			list = append(list, domain.MessageReactionSummary{
+				Emoji: emoji,
+				Count: len(usersSet),
+				Me:    me,
+			})
+		}
+		sort.Slice(list, func(i, j int) bool { return list[i].Emoji < list[j].Emoji })
+		out[msgID] = list
+	}
+	return out, nil
+}
+
 type stubRateLimiter struct {
 	mu     sync.Mutex
 	counts map[string]int
@@ -145,10 +212,12 @@ func (l *stubRateLimiter) Allow(_ context.Context, key string, limit int, window
 }
 
 type recordingMessagePublisher struct {
-	mu      sync.Mutex
-	created []domain.Message
-	updated []domain.Message
-	deleted []uuid.UUID
+	mu           sync.Mutex
+	created      []domain.Message
+	updated      []domain.Message
+	deleted      []uuid.UUID
+	reactionsAdd []string
+	reactionsDel []string
 }
 
 func (p *recordingMessagePublisher) PublishMessageCreate(_ context.Context, _ uuid.UUID, msg domain.Message) {
@@ -167,6 +236,18 @@ func (p *recordingMessagePublisher) PublishMessageDelete(_ context.Context, _, _
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.deleted = append(p.deleted, messageID)
+}
+
+func (p *recordingMessagePublisher) PublishMessageReactionAdd(_ context.Context, _, _, _ , _ uuid.UUID, emoji string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.reactionsAdd = append(p.reactionsAdd, emoji)
+}
+
+func (p *recordingMessagePublisher) PublishMessageReactionRemove(_ context.Context, _, _, _, _ uuid.UUID, emoji string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.reactionsDel = append(p.reactionsDel, emoji)
 }
 
 func setupMessageTestEnv(t *testing.T) (
@@ -369,4 +450,43 @@ func TestMessageService_Replies(t *testing.T) {
 		ReplyToID: &missingID,
 	})
 	assert.ErrorIs(t, err, domain.ErrNotFound)
+}
+
+func TestMessageService_Reactions(t *testing.T) {
+	ctx := context.Background()
+	svc, pub, channelID, ownerID, _, memberID, outsiderID := setupMessageTestEnv(t)
+
+	msg, err := svc.SendMessage(ctx, ownerID, channelID, SendMessageInput{Content: "React here"})
+	require.NoError(t, err)
+
+	// Outsider blocked -> 403
+	assert.ErrorIs(t, svc.AddReaction(ctx, outsiderID, channelID, msg.ID, "👍"), domain.ErrForbidden)
+
+	// Invalid emoji -> 400
+	assert.ErrorIs(t, svc.AddReaction(ctx, memberID, channelID, msg.ID, "   "), domain.ErrValidation)
+
+	// Add reaction idempotently
+	require.NoError(t, svc.AddReaction(ctx, memberID, channelID, msg.ID, "👍"))
+	require.NoError(t, svc.AddReaction(ctx, memberID, channelID, msg.ID, "👍"))
+	require.NoError(t, svc.AddReaction(ctx, ownerID, channelID, msg.ID, "👍"))
+	assert.Len(t, pub.reactionsAdd, 2)
+
+	list, err := svc.ListMessages(ctx, memberID, channelID, ListMessagesInput{})
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	require.Len(t, list[0].Reactions, 1)
+	assert.Equal(t, "👍", list[0].Reactions[0].Emoji)
+	assert.Equal(t, 2, list[0].Reactions[0].Count)
+	assert.True(t, list[0].Reactions[0].Me)
+
+	// Remove idempotently
+	require.NoError(t, svc.RemoveReaction(ctx, memberID, channelID, msg.ID, "👍"))
+	require.NoError(t, svc.RemoveReaction(ctx, memberID, channelID, msg.ID, "👍"))
+	assert.Len(t, pub.reactionsDel, 1)
+
+	listAfter, err := svc.ListMessages(ctx, memberID, channelID, ListMessagesInput{})
+	require.NoError(t, err)
+	require.Len(t, listAfter[0].Reactions, 1)
+	assert.Equal(t, 1, listAfter[0].Reactions[0].Count)
+	assert.False(t, listAfter[0].Reactions[0].Me)
 }

@@ -27,6 +27,7 @@ export type {
   LogoutRequest,
   Message,
   MessageAuthor,
+  MessageReaction,
   MessageReplyRef,
   RefreshRequest,
   RegisterRequest,

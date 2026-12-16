@@ -119,6 +119,12 @@ export interface MessageReplyRef {
   deleted: boolean
 }
 
+export interface MessageReaction {
+  emoji: string
+  count: number
+  me: boolean
+}
+
 export interface Message {
   id: string
   channelId: string
@@ -127,6 +133,7 @@ export interface Message {
   nonce: string | null
   replyToId?: string | null
   replyTo?: MessageReplyRef | null
+  reactions?: MessageReaction[]
   editedAt: string | null
   createdAt: string
 }

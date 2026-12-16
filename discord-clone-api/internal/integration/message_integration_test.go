@@ -306,3 +306,48 @@ func TestIntegration_MessageReplies(t *testing.T) {
 	assert.True(t, list[0].ReplyTo.Deleted)
 	assert.Equal(t, "", list[0].ReplyTo.Content)
 }
+
+func TestIntegration_MessageReactions(t *testing.T) {
+	env := setupIntegrationEnv(t)
+	owner := env.registerUser(t, "react_int_owner")
+	member := env.registerUser(t, "react_int_member")
+	ownerHdr := map[string]string{"Authorization": "Bearer " + owner.AccessToken}
+	memberHdr := map[string]string{"Authorization": "Bearer " + member.AccessToken}
+	guild, ch := createGuildWithGeneralChannel(t, env, ownerHdr, "Reaction Guild")
+	env.trackRedisKey("rl:" + owner.User.ID.String() + ":msg")
+
+	rec := env.do(t, http.MethodPost, "/api/v1/guilds/"+guild.ID.String()+"/invites", nil, ownerHdr, "")
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var inv dto.InviteResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &inv))
+	require.Equal(t, http.StatusOK, env.do(t, http.MethodPost, "/api/v1/invites/"+inv.Code+"/accept", nil, memberHdr, "").Code)
+
+	rec = env.do(t, http.MethodPost, "/api/v1/channels/"+ch.ID.String()+"/messages", dto.SendMessageRequest{Content: "Vote here"}, ownerHdr, "")
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var msg dto.MessageResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &msg))
+
+	// Owner and member add 👍; idempotent duplicate PUT is 204
+	assert.Equal(t, http.StatusNoContent, env.do(t, http.MethodPut, "/api/v1/channels/"+ch.ID.String()+"/messages/"+msg.ID.String()+"/reactions/%F0%9F%91%8D", nil, ownerHdr, "").Code)
+	assert.Equal(t, http.StatusNoContent, env.do(t, http.MethodPut, "/api/v1/channels/"+ch.ID.String()+"/messages/"+msg.ID.String()+"/reactions/%F0%9F%91%8D", nil, ownerHdr, "").Code)
+	assert.Equal(t, http.StatusNoContent, env.do(t, http.MethodPut, "/api/v1/channels/"+ch.ID.String()+"/messages/"+msg.ID.String()+"/reactions/%F0%9F%91%8D", nil, memberHdr, "").Code)
+
+	rec = env.do(t, http.MethodGet, "/api/v1/channels/"+ch.ID.String()+"/messages", nil, memberHdr, "")
+	require.Equal(t, http.StatusOK, rec.Code)
+	var list []dto.MessageResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &list))
+	require.Len(t, list, 1)
+	require.Len(t, list[0].Reactions, 1)
+	assert.Equal(t, "👍", list[0].Reactions[0].Emoji)
+	assert.Equal(t, 2, list[0].Reactions[0].Count)
+	assert.True(t, list[0].Reactions[0].Me)
+
+	// Member removes reaction
+	assert.Equal(t, http.StatusNoContent, env.do(t, http.MethodDelete, "/api/v1/channels/"+ch.ID.String()+"/messages/"+msg.ID.String()+"/reactions/%F0%9F%91%8D", nil, memberHdr, "").Code)
+	rec = env.do(t, http.MethodGet, "/api/v1/channels/"+ch.ID.String()+"/messages", nil, memberHdr, "")
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &list))
+	require.Len(t, list[0].Reactions, 1)
+	assert.Equal(t, 1, list[0].Reactions[0].Count)
+	assert.False(t, list[0].Reactions[0].Me)
+}

@@ -37,17 +37,25 @@ type MessageReplyRefResponse struct {
 	Deleted        bool      `json:"deleted"`
 }
 
+// MessageReactionResponse represents aggregated emoji reaction counts on a message.
+type MessageReactionResponse struct {
+	Emoji string `json:"emoji"`
+	Count int    `json:"count"`
+	Me    bool   `json:"me"`
+}
+
 // MessageResponse matches the Message schema in api/openapi.yaml.
 type MessageResponse struct {
-	ID        uuid.UUID                `json:"id"`
-	ChannelID uuid.UUID                `json:"channelId"`
-	Author    MessageAuthorResponse    `json:"author"`
-	Content   string                   `json:"content"`
-	Nonce     *string                  `json:"nonce"`
-	ReplyToID *uuid.UUID               `json:"replyToId,omitempty"`
-	ReplyTo   *MessageReplyRefResponse `json:"replyTo,omitempty"`
-	EditedAt  *time.Time               `json:"editedAt"`
-	CreatedAt time.Time                `json:"createdAt"`
+	ID        uuid.UUID                 `json:"id"`
+	ChannelID uuid.UUID                 `json:"channelId"`
+	Author    MessageAuthorResponse     `json:"author"`
+	Content   string                    `json:"content"`
+	Nonce     *string                   `json:"nonce"`
+	ReplyToID *uuid.UUID                `json:"replyToId,omitempty"`
+	ReplyTo   *MessageReplyRefResponse  `json:"replyTo,omitempty"`
+	Reactions []MessageReactionResponse `json:"reactions"`
+	EditedAt  *time.Time                `json:"editedAt"`
+	CreatedAt time.Time                 `json:"createdAt"`
 }
 
 // ToMessageResponse converts a domain Message into a MessageResponse DTO.
@@ -64,6 +72,15 @@ func ToMessageResponse(m domain.Message) MessageResponse {
 		}
 	}
 
+	reactions := make([]MessageReactionResponse, 0, len(m.Reactions))
+	for _, r := range m.Reactions {
+		reactions = append(reactions, MessageReactionResponse{
+			Emoji: r.Emoji,
+			Count: r.Count,
+			Me:    r.Me,
+		})
+	}
+
 	return MessageResponse{
 		ID:        m.ID,
 		ChannelID: m.ChannelID,
@@ -77,6 +94,7 @@ func ToMessageResponse(m domain.Message) MessageResponse {
 		Nonce:     m.Nonce,
 		ReplyToID: m.ReplyToID,
 		ReplyTo:   replyRef,
+		Reactions: reactions,
 		EditedAt:  m.EditedAt,
 		CreatedAt: m.CreatedAt,
 	}

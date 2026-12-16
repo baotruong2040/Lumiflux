@@ -28,6 +28,7 @@ export interface HttpClient {
   request<T>(path: string, options?: RequestOptions): Promise<T>
   get<T>(path: string, options?: Omit<RequestOptions, 'method' | 'body'>): Promise<T>
   post<T>(path: string, body?: unknown, options?: Omit<RequestOptions, 'method' | 'body'>): Promise<T>
+  put<T>(path: string, body?: unknown, options?: Omit<RequestOptions, 'method' | 'body'>): Promise<T>
   patch<T>(path: string, body?: unknown, options?: Omit<RequestOptions, 'method' | 'body'>): Promise<T>
   delete<T>(path: string, options?: Omit<RequestOptions, 'method' | 'body'>): Promise<T>
 }
@@ -181,6 +182,9 @@ export function createHttpClient(options: CreateHttpClientOptions): HttpClient {
     },
     post(path, body, opts) {
       return executeRequest(path, { ...opts, method: 'POST', body }, false)
+    },
+    put(path, body, opts) {
+      return executeRequest(path, { ...opts, method: 'PUT', body }, false)
     },
     patch(path, body, opts) {
       return executeRequest(path, { ...opts, method: 'PATCH', body }, false)

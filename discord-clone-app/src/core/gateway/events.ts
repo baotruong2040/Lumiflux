@@ -84,6 +84,28 @@ export const messageDeleteFrameSchema = z.object({
   }),
 })
 
+export const messageReactionAddFrameSchema = z.object({
+  t: z.literal('MESSAGE_REACTION_ADD'),
+  d: z.object({
+    channelId: z.string(),
+    guildId: z.string(),
+    messageId: z.string(),
+    userId: z.string(),
+    emoji: z.string(),
+  }),
+})
+
+export const messageReactionRemoveFrameSchema = z.object({
+  t: z.literal('MESSAGE_REACTION_REMOVE'),
+  d: z.object({
+    channelId: z.string(),
+    guildId: z.string(),
+    messageId: z.string(),
+    userId: z.string(),
+    emoji: z.string(),
+  }),
+})
+
 export const channelCreateFrameSchema = z.object({
   t: z.literal('CHANNEL_CREATE'),
   d: z.object({
@@ -160,6 +182,8 @@ export const gatewayEventSchema = z.discriminatedUnion('t', [
   messageCreateFrameSchema,
   messageUpdateFrameSchema,
   messageDeleteFrameSchema,
+  messageReactionAddFrameSchema,
+  messageReactionRemoveFrameSchema,
   channelCreateFrameSchema,
   channelUpdateFrameSchema,
   channelDeleteFrameSchema,

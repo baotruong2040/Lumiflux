@@ -235,3 +235,14 @@ export function ReplyIcon(props: IconProps) {
     </svg>
   )
 }
+
+export function SmileIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" width="15" height="15" {...baseStroke} {...props}>
+      <circle cx="12" cy="12" r="9.5" />
+      <path d="M8.5 14.5a4.5 4.5 0 0 0 7 0" />
+      <line x1="9" y1="9.5" x2="9.01" y2="9.5" strokeWidth={2.4} />
+      <line x1="15" y1="9.5" x2="15.01" y2="9.5" strokeWidth={2.4} />
+    </svg>
+  )
+}

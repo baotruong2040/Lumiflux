@@ -411,15 +411,17 @@ func (r *memoryChannelRepo) Delete(_ context.Context, channelID uuid.UUID) error
 }
 
 type memoryMessageRepo struct {
-	mu       sync.RWMutex
-	messages map[uuid.UUID]domain.Message
-	users    *memoryUserRepo
+	mu        sync.RWMutex
+	messages  map[uuid.UUID]domain.Message
+	reactions map[uuid.UUID]map[string]map[uuid.UUID]struct{}
+	users     *memoryUserRepo
 }
 
 func newMemoryMessageRepo(users *memoryUserRepo) *memoryMessageRepo {
 	return &memoryMessageRepo{
-		messages: make(map[uuid.UUID]domain.Message),
-		users:    users,
+		messages:  make(map[uuid.UUID]domain.Message),
+		reactions: make(map[uuid.UUID]map[string]map[uuid.UUID]struct{}),
+		users:     users,
 	}
 }
 
@@ -512,6 +514,65 @@ func (r *memoryMessageRepo) SoftDelete(_ context.Context, messageID uuid.UUID) e
 	m.DeletedAt = &now
 	r.messages[messageID] = m
 	return nil
+}
+
+func (r *memoryMessageRepo) AddReaction(_ context.Context, messageID, userID uuid.UUID, emoji string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	byEmoji, ok := r.reactions[messageID]
+	if !ok {
+		byEmoji = make(map[string]map[uuid.UUID]struct{})
+		r.reactions[messageID] = byEmoji
+	}
+	usersSet, ok := byEmoji[emoji]
+	if !ok {
+		usersSet = make(map[uuid.UUID]struct{})
+		byEmoji[emoji] = usersSet
+	}
+	if _, exists := usersSet[userID]; exists {
+		return false, nil
+	}
+	usersSet[userID] = struct{}{}
+	return true, nil
+}
+
+func (r *memoryMessageRepo) RemoveReaction(_ context.Context, messageID, userID uuid.UUID, emoji string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	byEmoji, ok := r.reactions[messageID]
+	if !ok {
+		return false, nil
+	}
+	usersSet, ok := byEmoji[emoji]
+	if !ok {
+		return false, nil
+	}
+	if _, exists := usersSet[userID]; !exists {
+		return false, nil
+	}
+	delete(usersSet, userID)
+	return true, nil
+}
+
+func (r *memoryMessageRepo) ListReactionsByMessages(_ context.Context, messageIDs []uuid.UUID, viewerUserID uuid.UUID) (map[uuid.UUID][]domain.MessageReactionSummary, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make(map[uuid.UUID][]domain.MessageReactionSummary)
+	for _, msgID := range messageIDs {
+		for emoji, usersSet := range r.reactions[msgID] {
+			if len(usersSet) == 0 {
+				continue
+			}
+			_, me := usersSet[viewerUserID]
+			out[msgID] = append(out[msgID], domain.MessageReactionSummary{
+				Emoji: emoji,
+				Count: len(usersSet),
+				Me:    me,
+			})
+		}
+		sort.Slice(out[msgID], func(i, j int) bool { return out[msgID][i].Emoji < out[msgID][j].Emoji })
+	}
+	return out, nil
 }
 
 func newTestRouter(pgErr, redisErr error) (*gin.Engine, *jwtutil.Manager) {
@@ -989,6 +1050,17 @@ func TestRouter_MessageRoutes(t *testing.T) {
 	assert.Equal(t, msg.ID, *replyMsg.ReplyToID)
 	require.NotNil(t, replyMsg.ReplyTo)
 	assert.Equal(t, "Updated router", replyMsg.ReplyTo.Content)
+
+	assert.Equal(t, http.StatusNoContent, doJSONRequest(t, r, http.MethodPut, "/api/v1/channels/"+channelID.String()+"/messages/"+replyMsg.ID.String()+"/reactions/%F0%9F%91%8D", nil, ownerHdr).Code)
+	rec = doJSONRequest(t, r, http.MethodGet, "/api/v1/channels/"+channelID.String()+"/messages", nil, ownerHdr)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var listedMsgs []dto.MessageResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &listedMsgs))
+	require.NotEmpty(t, listedMsgs)
+	require.Len(t, listedMsgs[0].Reactions, 1)
+	assert.Equal(t, "👍", listedMsgs[0].Reactions[0].Emoji)
+	assert.True(t, listedMsgs[0].Reactions[0].Me)
+	assert.Equal(t, http.StatusNoContent, doJSONRequest(t, r, http.MethodDelete, "/api/v1/channels/"+channelID.String()+"/messages/"+replyMsg.ID.String()+"/reactions/%F0%9F%91%8D", nil, ownerHdr).Code)
 
 	assert.Equal(t, http.StatusNoContent, doJSONRequest(t, r, http.MethodDelete, "/api/v1/channels/"+channelID.String()+"/messages/"+msg.ID.String(), nil, ownerHdr).Code)
 

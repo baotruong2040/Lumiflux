@@ -2,6 +2,8 @@ import type { QueryClient } from '@tanstack/react-query'
 import type { Channel, Guild, GuildMember, Message } from '../../core/api'
 import type { GatewayEvent } from '../../core/gateway'
 import {
+  applyReactionAdd,
+  applyReactionRemove,
   patchMessageInPages,
   removeMessageFromPages,
   upsertIncomingMessage,
@@ -28,6 +30,7 @@ export function applyGatewayEventToCache(
         nonce: event.d.nonce,
         replyToId: event.d.replyToId ?? null,
         replyTo: event.d.replyTo ?? null,
+        reactions: [],
         editedAt: event.d.editedAt,
         createdAt: event.d.createdAt,
       }
@@ -51,6 +54,22 @@ export function applyGatewayEventToCache(
     case 'MESSAGE_DELETE': {
       queryClient.setQueryData<MessagesInfiniteData>(['messages', event.d.channelId], (old) =>
         removeMessageFromPages(old, event.d.id),
+      )
+      return
+    }
+
+    case 'MESSAGE_REACTION_ADD': {
+      const isSelf = Boolean(currentUserId && event.d.userId === currentUserId)
+      queryClient.setQueryData<MessagesInfiniteData>(['messages', event.d.channelId], (old) =>
+        applyReactionAdd(old, event.d.messageId, event.d.emoji, isSelf),
+      )
+      return
+    }
+
+    case 'MESSAGE_REACTION_REMOVE': {
+      const isSelf = Boolean(currentUserId && event.d.userId === currentUserId)
+      queryClient.setQueryData<MessagesInfiniteData>(['messages', event.d.channelId], (old) =>
+        applyReactionRemove(old, event.d.messageId, event.d.emoji, isSelf),
       )
       return
     }

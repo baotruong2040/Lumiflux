@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { CompositionEvent, KeyboardEvent } from 'react'
+import type { CompositionEvent, KeyboardEvent, MouseEvent as ReactMouseEvent } from 'react'
 import type { Channel, GuildRole, User } from '../../../core/api'
 import {
   AlertCircleIcon,
@@ -7,6 +7,7 @@ import {
   HashIcon,
   RefreshIcon,
   ReplyIcon,
+  SmileIcon,
   TrashIcon,
 } from '../../workspace/components/Icons'
 import { ConfirmActionModal } from '../../workspace/components/WorkspaceModals'
@@ -14,6 +15,8 @@ import { getInitials } from '../../workspace/utils/workspaceHelpers'
 import type { ChatMessage } from '../types'
 import { formatChatError, formatMessageTimestamp } from '../utils/messageHelpers'
 import { MarkdownContent } from './MarkdownContent'
+
+const REACTION_PRESETS = ['👍', '❤️', '😂', '🎉', '🔥', '👀', '✅', '🚀', '👏', '😮', '😢', '🙏'] as const
 
 export interface MessageListProps {
   guildName: string
@@ -33,6 +36,7 @@ export interface MessageListProps {
   onReplyMessage?: (msg: ChatMessage) => void
   onEditMessage: (messageId: string, content: string) => Promise<unknown>
   onDeleteMessage: (messageId: string) => Promise<void>
+  onToggleReaction?: (msg: ChatMessage, emoji: string) => Promise<void>
   isDeleting: boolean
   onOpenEditChannel: (channel: Channel) => void
   onFocusComposer?: () => void
@@ -79,6 +83,7 @@ export function MessageList({
   onReplyMessage,
   onEditMessage,
   onDeleteMessage,
+  onToggleReaction,
   isDeleting,
   onOpenEditChannel,
   onFocusComposer,
@@ -92,6 +97,7 @@ export function MessageList({
   const fetchingLockRef = useRef(false)
   const editComposingRef = useRef(false)
   const highlightTimerRef = useRef<number | null>(null)
+  const pickerContainerRef = useRef<HTMLDivElement | null>(null)
 
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editDraft, setEditDraft] = useState('')
@@ -99,6 +105,15 @@ export function MessageList({
   const [savingEdit, setSavingEdit] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<ChatMessage | null>(null)
   const [jumpedMessageId, setJumpedMessageId] = useState<string | null>(null)
+  const [pickerState, setPickerState] = useState<{
+    messageId: string
+    placement: 'above' | 'below'
+  } | null>(null)
+  const [reactionPendingKey, setReactionPendingKey] = useState<string | null>(null)
+  const [reactionError, setReactionError] = useState<{
+    messageId: string
+    text: string
+  } | null>(null)
 
   const canManageChannels = role === 'owner' || role === 'admin'
   const activeHighlightId = jumpedMessageId ?? highlightMessageId ?? null
@@ -110,6 +125,65 @@ export function MessageList({
       }
     }
   }, [])
+
+  useEffect(() => {
+    if (!pickerState) return
+    const activeMessageId = pickerState.messageId
+    function onKeyDown(e: globalThis.KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setPickerState(null)
+      }
+    }
+    function onPointerDown(e: PointerEvent) {
+      const target = e.target
+      if (pickerContainerRef.current && target instanceof Node && pickerContainerRef.current.contains(target)) {
+        return
+      }
+      if (
+        target instanceof Element &&
+        target.closest(`[data-reaction-add-for="${activeMessageId}"]`)
+      ) {
+        return
+      }
+      setPickerState(null)
+    }
+    document.addEventListener('keydown', onKeyDown)
+    document.addEventListener('pointerdown', onPointerDown)
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+      document.removeEventListener('pointerdown', onPointerDown)
+    }
+  }, [pickerState])
+
+  function toggleEmojiPicker(messageId: string, event: ReactMouseEvent<HTMLButtonElement>) {
+    const triggerEl = event.currentTarget
+    setPickerState((prev) => {
+      if (prev?.messageId === messageId) return null
+      const rect = triggerEl.getBoundingClientRect()
+      const placement =
+        window.innerHeight - rect.bottom < 220 && rect.top > 200 ? 'above' : 'below'
+      return { messageId, placement }
+    })
+  }
+
+  async function handleReactionToggle(msg: ChatMessage, emoji: string) {
+    if (!onToggleReaction) return
+    const key = `${msg.id}:${emoji}`
+    if (reactionPendingKey === key) return
+    setPickerState(null)
+    setReactionError((prev) => (prev?.messageId === msg.id ? null : prev))
+    setReactionPendingKey(key)
+    try {
+      await onToggleReaction(msg, emoji)
+    } catch (err) {
+      setReactionError({
+        messageId: msg.id,
+        text: formatChatError(err),
+      })
+    } finally {
+      setReactionPendingKey((prev) => (prev === key ? null : prev))
+    }
+  }
 
   useEffect(() => {
     if (!highlightMessageId) return
@@ -356,10 +430,12 @@ export function MessageList({
             {messages.map((msg, idx) => {
               const isAuthor = currentUser?.id === msg.author.id
               const isOptimistic = Boolean(msg.optimisticStatus)
+              const canReact = Boolean(onToggleReaction) && !isOptimistic
               const canReply = Boolean(onReplyMessage) && !isOptimistic
               const canEdit = isAuthor && !isOptimistic
               const canDelete = (isAuthor || canManageChannels) && !isOptimistic
               const isEditingThis = editingId === msg.id
+              const isPickerOpen = pickerState?.messageId === msg.id
               const isGrouped = canGroupWithPrevious(messages[idx - 1], msg)
               const isHighlighted = activeHighlightId === msg.id
 
@@ -524,10 +600,106 @@ export function MessageList({
                         </div>
                       </div>
                     )}
+                    {msg.reactions && msg.reactions.length > 0 && (
+                      <div
+                        className="chat-reaction-bar"
+                        role="group"
+                        aria-label="Biểu cảm trên tin nhắn"
+                      >
+                        {msg.reactions.map((r) => {
+                          const isPending = reactionPendingKey === `${msg.id}:${r.emoji}`
+                          return (
+                            <button
+                              key={r.emoji}
+                              type="button"
+                              className={`chat-reaction-chip ${r.me ? 'chat-reaction-chip-me' : ''}`}
+                              aria-pressed={r.me}
+                              disabled={!canReact || isPending}
+                              onClick={() => void handleReactionToggle(msg, r.emoji)}
+                              aria-label={`${r.emoji} (${r.count})${r.me ? ', đã chọn' : ''}`}
+                            >
+                              <span className="chat-reaction-emoji" aria-hidden="true">
+                                {r.emoji}
+                              </span>
+                              <span className="chat-reaction-count">{r.count}</span>
+                            </button>
+                          )
+                        })}
+                        {canReact && (
+                          <button
+                            type="button"
+                            className="chat-reaction-add-btn"
+                            data-reaction-add-for={msg.id}
+                            onClick={(e) => toggleEmojiPicker(msg.id, e)}
+                            aria-label="Thêm biểu cảm"
+                            aria-expanded={isPickerOpen}
+                            title="Thêm biểu cảm"
+                          >
+                            <SmileIcon width={14} height={14} />
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {reactionError?.messageId === msg.id && (
+                      <p className="chat-reaction-error" role="alert">
+                        {reactionError.text}
+                      </p>
+                    )}
                   </div>
 
-                  {(canReply || canEdit || canDelete) && !isEditingThis && (
-                    <div className="chat-message-toolbar">
+                  {(canReact || canReply || canEdit || canDelete) && !isEditingThis && (
+                    <div
+                      className={`chat-message-toolbar ${
+                        isPickerOpen ? 'chat-message-toolbar-open' : ''
+                      }`}
+                    >
+                      {canReact && (
+                        <div
+                          className="chat-emoji-anchor"
+                          ref={isPickerOpen ? pickerContainerRef : undefined}
+                        >
+                          <button
+                            type="button"
+                            className="ws-channel-icon-btn"
+                            onClick={(e) => toggleEmojiPicker(msg.id, e)}
+                            title="Thêm biểu cảm"
+                            aria-label="Thêm biểu cảm"
+                            aria-expanded={isPickerOpen}
+                            aria-haspopup="dialog"
+                          >
+                            <SmileIcon />
+                          </button>
+
+                          {isPickerOpen && (
+                            <div
+                              className={`chat-emoji-popover ${
+                                pickerState?.placement === 'above'
+                                  ? 'chat-emoji-popover-above'
+                                  : ''
+                              }`}
+                              role="dialog"
+                              aria-label="Chọn biểu cảm"
+                            >
+                              {REACTION_PRESETS.map((emoji) => {
+                                const isPending = reactionPendingKey === `${msg.id}:${emoji}`
+                                return (
+                                  <button
+                                    key={emoji}
+                                    type="button"
+                                    className="chat-emoji-btn"
+                                    disabled={isPending}
+                                    onClick={() => void handleReactionToggle(msg, emoji)}
+                                    aria-label={`Thả biểu cảm ${emoji}`}
+                                  >
+                                    {emoji}
+                                  </button>
+                                )
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      )}
                       {canReply && (
                         <button
                           type="button"

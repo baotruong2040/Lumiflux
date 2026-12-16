@@ -120,6 +120,8 @@ func New(deps Dependencies) *gin.Engine {
 				channels.POST("/:channelId/messages", deps.MessageController.Send)
 				channels.PATCH("/:channelId/messages/:messageId", deps.MessageController.Update)
 				channels.DELETE("/:channelId/messages/:messageId", deps.MessageController.Delete)
+				channels.PUT("/:channelId/messages/:messageId/reactions/:emoji", deps.MessageController.AddReaction)
+				channels.DELETE("/:channelId/messages/:messageId/reactions/:emoji", deps.MessageController.RemoveReaction)
 			}
 		}
 	}

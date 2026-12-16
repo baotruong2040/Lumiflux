@@ -66,7 +66,7 @@ func NewMessageService(
 	}
 }
 
-// ListMessages returns cursor-paginated non-deleted messages in channelID for guild members.
+// ListMessages returns cursor-paginated non-deleted messages in channelID enriched with batched reactions.
 func (s *MessageService) ListMessages(
 	ctx context.Context,
 	userID, channelID uuid.UUID,
@@ -88,7 +88,26 @@ func (s *MessageService) ListMessages(
 		return nil, domain.NewError(domain.ErrValidation, "VALIDATION_ERROR", "limit must be between 1 and 100")
 	}
 
-	return s.messages.ListByChannel(ctx, channelID, input.Before, limit)
+	msgs, err := s.messages.ListByChannel(ctx, channelID, input.Before, limit)
+	if err != nil {
+		return nil, err
+	}
+	if len(msgs) > 0 {
+		ids := make([]uuid.UUID, 0, len(msgs))
+		for _, m := range msgs {
+			ids = append(ids, m.ID)
+		}
+		reactionsMap, reactErr := s.messages.ListReactionsByMessages(ctx, ids, userID)
+		if reactErr != nil {
+			return nil, reactErr
+		}
+		for i := range msgs {
+			if list := reactionsMap[msgs[i].ID]; len(list) > 0 {
+				msgs[i].Reactions = list
+			}
+		}
+	}
+	return msgs, nil
 }
 
 // SendMessage creates a message after checking membership, content/nonce/reply validation, and user rate limit.
@@ -231,6 +250,87 @@ func (s *MessageService) DeleteMessage(
 
 	s.publisher.PublishMessageDelete(ctx, ch.GuildID, channelID, messageID)
 	return nil
+}
+
+// AddReaction attaches an emoji reaction idempotently and broadcasts MESSAGE_REACTION_ADD when newly added.
+func (s *MessageService) AddReaction(
+	ctx context.Context,
+	userID, channelID, messageID uuid.UUID,
+	rawEmoji string,
+) error {
+	emoji, err := validateReactionEmoji(rawEmoji)
+	if err != nil {
+		return err
+	}
+	ch, err := s.channels.GetByID(ctx, channelID)
+	if err != nil {
+		return err
+	}
+	if _, _, err := loadGuildAndMember(ctx, s.guilds, userID, ch.GuildID); err != nil {
+		return err
+	}
+
+	existing, err := s.messages.GetByID(ctx, messageID)
+	if err != nil {
+		return err
+	}
+	if existing.ChannelID != channelID {
+		return domain.NewError(domain.ErrNotFound, "MESSAGE_NOT_FOUND", "message not found")
+	}
+
+	added, err := s.messages.AddReaction(ctx, messageID, userID, emoji)
+	if err != nil {
+		return err
+	}
+	if added {
+		s.publisher.PublishMessageReactionAdd(ctx, ch.GuildID, channelID, messageID, userID, emoji)
+	}
+	return nil
+}
+
+// RemoveReaction deletes an emoji reaction idempotently and broadcasts MESSAGE_REACTION_REMOVE when removed.
+func (s *MessageService) RemoveReaction(
+	ctx context.Context,
+	userID, channelID, messageID uuid.UUID,
+	rawEmoji string,
+) error {
+	emoji, err := validateReactionEmoji(rawEmoji)
+	if err != nil {
+		return err
+	}
+	ch, err := s.channels.GetByID(ctx, channelID)
+	if err != nil {
+		return err
+	}
+	if _, _, err := loadGuildAndMember(ctx, s.guilds, userID, ch.GuildID); err != nil {
+		return err
+	}
+
+	existing, err := s.messages.GetByID(ctx, messageID)
+	if err != nil {
+		return err
+	}
+	if existing.ChannelID != channelID {
+		return domain.NewError(domain.ErrNotFound, "MESSAGE_NOT_FOUND", "message not found")
+	}
+
+	removed, err := s.messages.RemoveReaction(ctx, messageID, userID, emoji)
+	if err != nil {
+		return err
+	}
+	if removed {
+		s.publisher.PublishMessageReactionRemove(ctx, ch.GuildID, channelID, messageID, userID, emoji)
+	}
+	return nil
+}
+
+func validateReactionEmoji(raw string) (string, error) {
+	emoji := strings.TrimSpace(raw)
+	runes := utf8.RuneCountInString(emoji)
+	if runes < 1 || runes > 32 || len(emoji) > 64 || strings.ContainsAny(emoji, "\r\n\t ") {
+		return "", domain.NewError(domain.ErrValidation, "VALIDATION_ERROR", "emoji must be between 1 and 32 non-whitespace characters")
+	}
+	return emoji, nil
 }
 
 func validateMessageContent(raw string) (string, error) {

@@ -19,6 +19,8 @@ type MessageUseCase interface {
 	SendMessage(ctx context.Context, userID, channelID uuid.UUID, input service.SendMessageInput) (*domain.Message, error)
 	UpdateMessage(ctx context.Context, userID, channelID, messageID uuid.UUID, input service.UpdateMessageInput) (*domain.Message, error)
 	DeleteMessage(ctx context.Context, userID, channelID, messageID uuid.UUID) error
+	AddReaction(ctx context.Context, userID, channelID, messageID uuid.UUID, emoji string) error
+	RemoveReaction(ctx context.Context, userID, channelID, messageID uuid.UUID, emoji string) error
 }
 
 // MessageController handles channel message HTTP endpoints.
@@ -132,6 +134,38 @@ func (ctrl *MessageController) Delete(c *gin.Context) {
 	}
 
 	if err := ctrl.messages.DeleteMessage(c.Request.Context(), userID, channelID, messageID); err != nil {
+		WriteError(c, err)
+		return
+	}
+
+	c.Status(http.StatusNoContent)
+}
+
+// AddReaction handles PUT /api/v1/channels/:channelId/messages/:messageId/reactions/:emoji.
+func (ctrl *MessageController) AddReaction(c *gin.Context) {
+	userID, channelID, messageID, ok := ctrl.requireUserChannelAndMessageID(c)
+	if !ok {
+		return
+	}
+
+	emoji := c.Param("emoji")
+	if err := ctrl.messages.AddReaction(c.Request.Context(), userID, channelID, messageID, emoji); err != nil {
+		WriteError(c, err)
+		return
+	}
+
+	c.Status(http.StatusNoContent)
+}
+
+// RemoveReaction handles DELETE /api/v1/channels/:channelId/messages/:messageId/reactions/:emoji.
+func (ctrl *MessageController) RemoveReaction(c *gin.Context) {
+	userID, channelID, messageID, ok := ctrl.requireUserChannelAndMessageID(c)
+	if !ok {
+		return
+	}
+
+	emoji := c.Param("emoji")
+	if err := ctrl.messages.RemoveReaction(c.Request.Context(), userID, channelID, messageID, emoji); err != nil {
 		WriteError(c, err)
 		return
 	}

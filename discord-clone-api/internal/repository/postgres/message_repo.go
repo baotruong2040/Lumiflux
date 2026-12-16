@@ -174,6 +174,77 @@ func (r *MessageRepository) SoftDelete(ctx context.Context, messageID uuid.UUID)
 	return nil
 }
 
+// AddReaction inserts a user emoji reaction idempotently and returns true if newly inserted.
+func (r *MessageRepository) AddReaction(ctx context.Context, messageID, userID uuid.UUID, emoji string) (bool, error) {
+	const query = `
+		INSERT INTO message_reactions (message_id, user_id, emoji)
+		VALUES ($1, $2, $3)
+		ON CONFLICT (message_id, user_id, emoji) DO NOTHING`
+
+	tag, err := r.pool.Exec(ctx, query, messageID, userID, emoji)
+	if err != nil {
+		return false, fmt.Errorf("add message reaction: %w", err)
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+// RemoveReaction removes a user emoji reaction idempotently and returns true if a row was deleted.
+func (r *MessageRepository) RemoveReaction(ctx context.Context, messageID, userID uuid.UUID, emoji string) (bool, error) {
+	const query = `
+		DELETE FROM message_reactions
+		WHERE message_id = $1 AND user_id = $2 AND emoji = $3`
+
+	tag, err := r.pool.Exec(ctx, query, messageID, userID, emoji)
+	if err != nil {
+		return false, fmt.Errorf("remove message reaction: %w", err)
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+// ListReactionsByMessages loads aggregated emoji counts in a single batched SQL query for messageIDs.
+func (r *MessageRepository) ListReactionsByMessages(
+	ctx context.Context,
+	messageIDs []uuid.UUID,
+	viewerUserID uuid.UUID,
+) (map[uuid.UUID][]domain.MessageReactionSummary, error) {
+	out := make(map[uuid.UUID][]domain.MessageReactionSummary)
+	if len(messageIDs) == 0 {
+		return out, nil
+	}
+
+	const query = `
+		SELECT
+			mr.message_id,
+			mr.emoji,
+			COUNT(*)::INT AS reaction_count,
+			BOOL_OR(mr.user_id = $2) AS reacted_by_viewer
+		FROM message_reactions mr
+		WHERE mr.message_id = ANY($1)
+		GROUP BY mr.message_id, mr.emoji
+		ORDER BY MIN(mr.created_at) ASC, mr.emoji ASC`
+
+	rows, err := r.pool.Query(ctx, query, messageIDs, viewerUserID)
+	if err != nil {
+		return nil, fmt.Errorf("list message reactions: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var (
+			msgID   uuid.UUID
+			summary domain.MessageReactionSummary
+		)
+		if scanErr := rows.Scan(&msgID, &summary.Emoji, &summary.Count, &summary.Me); scanErr != nil {
+			return nil, fmt.Errorf("scan message reaction: %w", scanErr)
+		}
+		out[msgID] = append(out[msgID], summary)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate message reactions: %w", err)
+	}
+	return out, nil
+}
+
 type rowScanner interface {
 	Scan(dest ...any) error
 }

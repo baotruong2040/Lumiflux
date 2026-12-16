@@ -96,13 +96,16 @@ type TypingLimiter interface {
 	AllowTyping(ctx context.Context, channelID, userID uuid.UUID, ttl time.Duration) (bool, error)
 }
 
-// MessageRepository defines persistence operations for channel messages.
+// MessageRepository defines persistence operations for channel messages and reactions.
 type MessageRepository interface {
 	Create(ctx context.Context, msg *Message) (*Message, error)
 	ListByChannel(ctx context.Context, channelID uuid.UUID, before *uuid.UUID, limit int) ([]Message, error)
 	GetByID(ctx context.Context, messageID uuid.UUID) (*Message, error)
 	UpdateContent(ctx context.Context, messageID uuid.UUID, content string) (*Message, error)
 	SoftDelete(ctx context.Context, messageID uuid.UUID) error
+	AddReaction(ctx context.Context, messageID, userID uuid.UUID, emoji string) (bool, error)
+	RemoveReaction(ctx context.Context, messageID, userID uuid.UUID, emoji string) (bool, error)
+	ListReactionsByMessages(ctx context.Context, messageIDs []uuid.UUID, viewerUserID uuid.UUID) (map[uuid.UUID][]MessageReactionSummary, error)
 }
 
 // TicketStore manages short-lived single-use WebSocket upgrade tickets (ADR-004).

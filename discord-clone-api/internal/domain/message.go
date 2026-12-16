@@ -25,6 +25,13 @@ type MessageReplyRef struct {
 	Deleted        bool
 }
 
+// MessageReactionSummary represents aggregated reaction counts per emoji on a message.
+type MessageReactionSummary struct {
+	Emoji string
+	Count int
+	Me    bool
+}
+
 // Message represents a text message posted inside a channel.
 type Message struct {
 	ID        uuid.UUID
@@ -35,6 +42,7 @@ type Message struct {
 	Nonce     *string
 	ReplyToID *uuid.UUID
 	ReplyTo   *MessageReplyRef
+	Reactions []MessageReactionSummary
 	EditedAt  *time.Time
 	DeletedAt *time.Time
 	CreatedAt time.Time
@@ -45,6 +53,8 @@ type MessageEventPublisher interface {
 	PublishMessageCreate(ctx context.Context, guildID uuid.UUID, msg Message)
 	PublishMessageUpdate(ctx context.Context, guildID uuid.UUID, msg Message)
 	PublishMessageDelete(ctx context.Context, guildID, channelID, messageID uuid.UUID)
+	PublishMessageReactionAdd(ctx context.Context, guildID, channelID, messageID, userID uuid.UUID, emoji string)
+	PublishMessageReactionRemove(ctx context.Context, guildID, channelID, messageID, userID uuid.UUID, emoji string)
 }
 
 // NoopMessageEventPublisher is used when realtime message broadcasting is disabled.
@@ -58,3 +68,11 @@ func (NoopMessageEventPublisher) PublishMessageUpdate(_ context.Context, _ uuid.
 
 // PublishMessageDelete is a no-op placeholder.
 func (NoopMessageEventPublisher) PublishMessageDelete(_ context.Context, _, _, _ uuid.UUID) {}
+
+// PublishMessageReactionAdd is a no-op placeholder.
+func (NoopMessageEventPublisher) PublishMessageReactionAdd(_ context.Context, _, _, _, _ uuid.UUID, _ string) {
+}
+
+// PublishMessageReactionRemove is a no-op placeholder.
+func (NoopMessageEventPublisher) PublishMessageReactionRemove(_ context.Context, _, _, _, _ uuid.UUID, _ string) {
+}

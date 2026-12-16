@@ -40,4 +40,16 @@ export const messageApi = {
   deleteMessage(channelId: string, messageId: string): Promise<void> {
     return httpClient.delete<void>(`/api/v1/channels/${channelId}/messages/${messageId}`)
   },
+
+  addReaction(channelId: string, messageId: string, emoji: string): Promise<void> {
+    return httpClient.put<void>(
+      `/api/v1/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}`,
+    )
+  },
+
+  removeReaction(channelId: string, messageId: string, emoji: string): Promise<void> {
+    return httpClient.delete<void>(
+      `/api/v1/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}`,
+    )
+  },
 }
