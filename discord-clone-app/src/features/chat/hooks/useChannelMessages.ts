@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { messageApi } from '../../../core/api'
-import type { Message, MessageReplyRef, User } from '../../../core/api'
+import type { Message, MessageAttachment, MessageReplyRef, User } from '../../../core/api'
 import type { ChatMessage } from '../types'
 import {
   applyReactionAdd,
@@ -21,6 +21,7 @@ const PAGE_LIMIT = 50
 
 export interface SendMessageOptions {
   replyTarget?: Message | null
+  attachments?: MessageAttachment[]
 }
 
 function toOptimisticReplyRef(target: Message | null | undefined): MessageReplyRef | null {
@@ -68,6 +69,7 @@ export function useChannelMessages(channelId: string | null, currentUser: User |
     existingNonce?: string,
     replyToId?: string | null,
     replyRef?: MessageReplyRef | null,
+    attachments?: MessageAttachment[],
   ): Promise<void> {
     if (!channelId || !currentUser) return
     const nonce = existingNonce ?? generateNonce()
@@ -85,6 +87,7 @@ export function useChannelMessages(channelId: string | null, currentUser: User |
       nonce,
       replyToId: replyToId ?? null,
       replyTo: replyRef ?? null,
+      attachments: attachments ?? [],
       editedAt: null,
       createdAt: new Date().toISOString(),
       optimisticStatus: 'sending',
@@ -99,6 +102,8 @@ export function useChannelMessages(channelId: string | null, currentUser: User |
         content: trimmedContent,
         nonce,
         replyToId: replyToId ?? undefined,
+        attachmentIds:
+          attachments && attachments.length > 0 ? attachments.map((a) => a.id) : undefined,
       })
       queryClient.setQueryData<MessagesInfiniteData>(queryKey, (old) =>
         resolveOptimisticMessage(old, nonce, created),
@@ -192,6 +197,7 @@ export function useChannelMessages(channelId: string | null, currentUser: User |
         undefined,
         options?.replyTarget?.id ?? null,
         toOptimisticReplyRef(options?.replyTarget),
+        options?.attachments,
       ),
     retryMessage: (msg: ChatMessage) =>
       sendWithNonce(
@@ -199,6 +205,7 @@ export function useChannelMessages(channelId: string | null, currentUser: User |
         msg.nonce ?? undefined,
         msg.replyToId ?? null,
         msg.replyTo ?? null,
+        msg.attachments,
       ),
     dismissFailedMessage,
     editMessage: (messageId: string, content: string) =>

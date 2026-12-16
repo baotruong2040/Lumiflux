@@ -34,6 +34,7 @@ export function applyGatewayEventToCache(
         replyToId: event.d.replyToId ?? null,
         replyTo: event.d.replyTo ?? null,
         reactions: [],
+        attachments: event.d.attachments ?? [],
         editedAt: event.d.editedAt,
         createdAt: event.d.createdAt,
       }

@@ -38,14 +38,15 @@ type Message struct {
 	ChannelID uuid.UUID
 	AuthorID  uuid.UUID
 	Author    MessageAuthor
-	Content   string
-	Nonce     *string
-	ReplyToID *uuid.UUID
-	ReplyTo   *MessageReplyRef
-	Reactions []MessageReactionSummary
-	EditedAt  *time.Time
-	DeletedAt *time.Time
-	CreatedAt time.Time
+	Content     string
+	Nonce       *string
+	ReplyToID   *uuid.UUID
+	ReplyTo     *MessageReplyRef
+	Reactions   []MessageReactionSummary
+	Attachments []Attachment
+	EditedAt    *time.Time
+	DeletedAt   *time.Time
+	CreatedAt   time.Time
 }
 
 // SearchMessagesParams defines full-text search filters within a guild.

@@ -15,9 +15,10 @@ import (
 
 // SendMessageInput carries validated inputs for creating a new message.
 type SendMessageInput struct {
-	Content   string
-	Nonce     *string
-	ReplyToID *uuid.UUID
+	Content       string
+	Nonce         *string
+	ReplyToID     *uuid.UUID
+	AttachmentIDs []uuid.UUID
 }
 
 // ListMessagesInput specifies cursor pagination parameters for listing channel messages.
@@ -36,6 +37,7 @@ type MessageService struct {
 	guilds      domain.GuildRepository
 	channels    domain.ChannelRepository
 	dms         domain.DMRepository
+	attachments domain.AttachmentRepository
 	messages    domain.MessageRepository
 	rateLimiter domain.RateLimiter
 	publisher   domain.MessageEventPublisher
@@ -70,6 +72,12 @@ func NewMessageService(
 // WithDMRepository attaches DM channel membership and participant lookup support to MessageService.
 func (s *MessageService) WithDMRepository(dms domain.DMRepository) *MessageService {
 	s.dms = dms
+	return s
+}
+
+// WithAttachmentRepository attaches message attachment validation and batch loading support to MessageService.
+func (s *MessageService) WithAttachmentRepository(attachments domain.AttachmentRepository) *MessageService {
+	s.attachments = attachments
 	return s
 }
 
@@ -111,7 +119,7 @@ func (s *MessageService) authorizeChannel(
 	return &gid, member, nil, nil
 }
 
-// ListMessages returns cursor-paginated non-deleted messages in channelID enriched with batched reactions.
+// ListMessages returns cursor-paginated non-deleted messages in channelID enriched with batched reactions and attachments.
 func (s *MessageService) ListMessages(
 	ctx context.Context,
 	userID, channelID uuid.UUID,
@@ -146,9 +154,20 @@ func (s *MessageService) ListMessages(
 		if reactErr != nil {
 			return nil, reactErr
 		}
+		var attachmentsMap map[uuid.UUID][]domain.Attachment
+		if s.attachments != nil {
+			var attErr error
+			attachmentsMap, attErr = s.attachments.ListByMessages(ctx, ids)
+			if attErr != nil {
+				return nil, attErr
+			}
+		}
 		for i := range msgs {
 			if list := reactionsMap[msgs[i].ID]; len(list) > 0 {
 				msgs[i].Reactions = list
+			}
+			if list := attachmentsMap[msgs[i].ID]; len(list) > 0 {
+				msgs[i].Attachments = list
 			}
 		}
 	}
@@ -212,9 +231,20 @@ func (s *MessageService) SearchGuildMessages(
 		if reactErr != nil {
 			return nil, reactErr
 		}
+		var attachmentsMap map[uuid.UUID][]domain.Attachment
+		if s.attachments != nil {
+			var attErr error
+			attachmentsMap, attErr = s.attachments.ListByMessages(ctx, ids)
+			if attErr != nil {
+				return nil, attErr
+			}
+		}
 		for i := range results {
 			if list := reactionsMap[results[i].Message.ID]; len(list) > 0 {
 				results[i].Message.Reactions = list
+			}
+			if list := attachmentsMap[results[i].Message.ID]; len(list) > 0 {
+				results[i].Message.Attachments = list
 			}
 		}
 	}
@@ -222,7 +252,7 @@ func (s *MessageService) SearchGuildMessages(
 	return results, nil
 }
 
-// SendMessage creates a message after checking membership, content/nonce/reply validation, and user rate limit.
+// SendMessage creates a message after checking membership, content/nonce/reply/attachments validation, and user rate limit.
 func (s *MessageService) SendMessage(
 	ctx context.Context,
 	userID, channelID uuid.UUID,
@@ -237,13 +267,49 @@ func (s *MessageService) SendMessage(
 		return nil, err
 	}
 
-	content, err := validateMessageContent(input.Content)
+	attIDs, err := deduplicateAttachmentIDs(input.AttachmentIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	content, err := validateSendMessageContent(input.Content, len(attIDs) > 0)
 	if err != nil {
 		return nil, err
 	}
 	nonce, err := validateNonce(input.Nonce)
 	if err != nil {
 		return nil, err
+	}
+
+	var linkedAttachments []domain.Attachment
+	if len(attIDs) > 0 {
+		if s.attachments == nil {
+			return nil, domain.NewError(domain.ErrValidation, "VALIDATION_ERROR", "attachments are not enabled")
+		}
+		found, attErr := s.attachments.GetByIDs(ctx, attIDs)
+		if attErr != nil {
+			return nil, attErr
+		}
+		if len(found) != len(attIDs) {
+			return nil, domain.NewError(domain.ErrNotFound, "ATTACHMENT_NOT_FOUND", "one or more attachments were not found")
+		}
+		byID := make(map[uuid.UUID]domain.Attachment, len(found))
+		for _, a := range found {
+			if a.ChannelID != channelID {
+				return nil, domain.NewError(domain.ErrValidation, "INVALID_ATTACHMENT", "attachment must belong to the same channel")
+			}
+			if a.UploaderID != userID {
+				return nil, domain.NewError(domain.ErrForbidden, "FORBIDDEN", "cannot attach a file uploaded by another user")
+			}
+			if a.MessageID != nil {
+				return nil, domain.NewError(domain.ErrValidation, "INVALID_ATTACHMENT", "attachment is already attached to another message")
+			}
+			byID[a.ID] = a
+		}
+		linkedAttachments = make([]domain.Attachment, 0, len(attIDs))
+		for _, id := range attIDs {
+			linkedAttachments = append(linkedAttachments, byID[id])
+		}
 	}
 
 	var replyToID *uuid.UUID
@@ -287,6 +353,17 @@ func (s *MessageService) SendMessage(
 	})
 	if err != nil {
 		return nil, err
+	}
+
+	if len(attIDs) > 0 {
+		if linkErr := s.attachments.LinkToMessage(ctx, created.ID, attIDs); linkErr != nil {
+			return nil, linkErr
+		}
+		msgIDCopy := created.ID
+		for i := range linkedAttachments {
+			linkedAttachments[i].MessageID = &msgIDCopy
+		}
+		created.Attachments = linkedAttachments
 	}
 
 	if ch.Type == domain.ChannelTypeDM {
@@ -469,13 +546,42 @@ func validateReactionEmoji(raw string) (string, error) {
 	return emoji, nil
 }
 
-func validateMessageContent(raw string) (string, error) {
+func validateSendMessageContent(raw string, hasAttachments bool) (string, error) {
 	content := strings.TrimSpace(raw)
 	n := utf8.RuneCountInString(content)
+	if hasAttachments && n == 0 {
+		return "", nil
+	}
 	if n < 1 || n > 2000 {
 		return "", domain.NewError(domain.ErrValidation, "VALIDATION_ERROR", "message content must be between 1 and 2000 characters")
 	}
 	return content, nil
+}
+
+func validateMessageContent(raw string) (string, error) {
+	return validateSendMessageContent(raw, false)
+}
+
+func deduplicateAttachmentIDs(ids []uuid.UUID) ([]uuid.UUID, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	seen := make(map[uuid.UUID]struct{}, len(ids))
+	out := make([]uuid.UUID, 0, len(ids))
+	for _, id := range ids {
+		if id == uuid.Nil {
+			return nil, domain.NewError(domain.ErrValidation, "VALIDATION_ERROR", "attachmentIds must contain valid UUIDs")
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	if len(out) > 4 {
+		return nil, domain.NewError(domain.ErrValidation, "VALIDATION_ERROR", "a message can contain at most 4 attachments")
+	}
+	return out, nil
 }
 
 func validateNonce(raw *string) (*string, error) {

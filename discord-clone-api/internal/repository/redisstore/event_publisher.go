@@ -86,17 +86,31 @@ type eventReplyRefPayload struct {
 	Deleted        bool      `json:"deleted"`
 }
 
+type eventAttachmentPayload struct {
+	ID          uuid.UUID  `json:"id"`
+	ChannelID   uuid.UUID  `json:"channelId"`
+	MessageID   *uuid.UUID `json:"messageId,omitempty"`
+	Filename    string     `json:"filename"`
+	ContentType string     `json:"contentType"`
+	SizeBytes   int64      `json:"sizeBytes"`
+	Width       *int       `json:"width,omitempty"`
+	Height      *int       `json:"height,omitempty"`
+	URL         string     `json:"url"`
+	CreatedAt   time.Time  `json:"createdAt"`
+}
+
 type messageCreateEventData struct {
-	ID        uuid.UUID             `json:"id"`
-	ChannelID uuid.UUID             `json:"channelId"`
-	GuildID   *uuid.UUID            `json:"guildId"`
-	Author    eventPublicUser       `json:"author"`
-	Content   string                `json:"content"`
-	Nonce     *string               `json:"nonce"`
-	ReplyToID *uuid.UUID            `json:"replyToId,omitempty"`
-	ReplyTo   *eventReplyRefPayload `json:"replyTo,omitempty"`
-	EditedAt  *time.Time            `json:"editedAt"`
-	CreatedAt time.Time             `json:"createdAt"`
+	ID          uuid.UUID                `json:"id"`
+	ChannelID   uuid.UUID                `json:"channelId"`
+	GuildID     *uuid.UUID               `json:"guildId"`
+	Author      eventPublicUser          `json:"author"`
+	Content     string                   `json:"content"`
+	Nonce       *string                  `json:"nonce"`
+	ReplyToID   *uuid.UUID               `json:"replyToId,omitempty"`
+	ReplyTo     *eventReplyRefPayload    `json:"replyTo,omitempty"`
+	Attachments []eventAttachmentPayload `json:"attachments,omitempty"`
+	EditedAt    *time.Time               `json:"editedAt"`
+	CreatedAt   time.Time                `json:"createdAt"`
 }
 
 type messageUpdateEventData struct {
@@ -175,6 +189,25 @@ func toMessageCreatePayload(guildID *uuid.UUID, msg domain.Message) messageCreat
 		}
 	}
 
+	var attachments []eventAttachmentPayload
+	if len(msg.Attachments) > 0 {
+		attachments = make([]eventAttachmentPayload, 0, len(msg.Attachments))
+		for _, a := range msg.Attachments {
+			attachments = append(attachments, eventAttachmentPayload{
+				ID:          a.ID,
+				ChannelID:   a.ChannelID,
+				MessageID:   a.MessageID,
+				Filename:    a.Filename,
+				ContentType: a.ContentType,
+				SizeBytes:   a.SizeBytes,
+				Width:       a.Width,
+				Height:      a.Height,
+				URL:         "/api/v1/attachments/" + a.ID.String() + "/content",
+				CreatedAt:   a.CreatedAt,
+			})
+		}
+	}
+
 	return messageCreateEventData{
 		ID:        msg.ID,
 		ChannelID: msg.ChannelID,
@@ -185,12 +218,13 @@ func toMessageCreatePayload(guildID *uuid.UUID, msg domain.Message) messageCreat
 			DisplayName: msg.Author.DisplayName,
 			AvatarURL:   msg.Author.AvatarURL,
 		},
-		Content:   msg.Content,
-		Nonce:     msg.Nonce,
-		ReplyToID: msg.ReplyToID,
-		ReplyTo:   replyTo,
-		EditedAt:  msg.EditedAt,
-		CreatedAt: msg.CreatedAt,
+		Content:     msg.Content,
+		Nonce:       msg.Nonce,
+		ReplyToID:   msg.ReplyToID,
+		ReplyTo:     replyTo,
+		Attachments: attachments,
+		EditedAt:    msg.EditedAt,
+		CreatedAt:   msg.CreatedAt,
 	}
 }
 

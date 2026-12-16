@@ -48,6 +48,19 @@ const replyRefSchema = z.object({
   deleted: z.boolean(),
 })
 
+const attachmentSchema = z.object({
+  id: z.string(),
+  channelId: z.string(),
+  messageId: z.string().nullish().transform((v) => v ?? null),
+  filename: z.string(),
+  contentType: z.string(),
+  sizeBytes: z.number(),
+  width: z.number().nullish().transform((v) => v ?? null),
+  height: z.number().nullish().transform((v) => v ?? null),
+  url: z.string(),
+  createdAt: z.string(),
+})
+
 export const messageCreateFrameSchema = z.object({
   t: z.literal('MESSAGE_CREATE'),
   d: z.object({
@@ -59,6 +72,7 @@ export const messageCreateFrameSchema = z.object({
     nonce: z.string().nullish().transform((v) => v ?? null),
     replyToId: z.string().nullish().transform((v) => v ?? null),
     replyTo: replyRefSchema.nullish().transform((v) => v ?? null),
+    attachments: z.array(attachmentSchema).optional(),
     editedAt: z.string().nullish().transform((v) => v ?? null),
     createdAt: z.string(),
   }),

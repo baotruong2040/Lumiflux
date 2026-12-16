@@ -22,11 +22,12 @@ type Dependencies struct {
 	UserController     *controller.UserController
 	DMController       *controller.DMController
 	GuildController    *controller.GuildController
-	InviteController   *controller.InviteController
-	ChannelController  *controller.ChannelController
-	MessageController  *controller.MessageController
-	WSTicketController *controller.WSTicketController
-	WSHandler          gin.HandlerFunc
+	InviteController     *controller.InviteController
+	ChannelController    *controller.ChannelController
+	MessageController    *controller.MessageController
+	AttachmentController *controller.AttachmentController
+	WSTicketController   *controller.WSTicketController
+	WSHandler            gin.HandlerFunc
 }
 
 // New constructs and configures the Gin engine with middlewares and v1 routes.
@@ -124,7 +125,7 @@ func New(deps Dependencies) *gin.Engine {
 		}
 	}
 
-	if deps.ChannelController != nil || deps.MessageController != nil {
+	if deps.ChannelController != nil || deps.MessageController != nil || deps.AttachmentController != nil {
 		channels := v1.Group("/channels", middleware.Auth(deps.TokenManager))
 		{
 			if deps.ChannelController != nil {
@@ -139,6 +140,18 @@ func New(deps Dependencies) *gin.Engine {
 				channels.PUT("/:channelId/messages/:messageId/reactions/:emoji", deps.MessageController.AddReaction)
 				channels.DELETE("/:channelId/messages/:messageId/reactions/:emoji", deps.MessageController.RemoveReaction)
 			}
+			if deps.AttachmentController != nil {
+				channels.POST("/:channelId/attachments", deps.AttachmentController.Upload)
+				channels.POST("/:channelId/attachments/presign", deps.AttachmentController.Presign)
+			}
+		}
+	}
+
+	if deps.AttachmentController != nil {
+		attachments := v1.Group("/attachments")
+		{
+			attachments.PUT("/:attachmentId/upload", middleware.Auth(deps.TokenManager), deps.AttachmentController.CompleteUpload)
+			attachments.GET("/:attachmentId/content", deps.AttachmentController.Content)
 		}
 	}
 

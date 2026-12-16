@@ -9,9 +9,10 @@ import (
 
 // SendMessageRequest represents the JSON body for POST /api/v1/channels/:channelId/messages.
 type SendMessageRequest struct {
-	Content   string     `json:"content"`
-	Nonce     *string    `json:"nonce"`
-	ReplyToID *uuid.UUID `json:"replyToId,omitempty"`
+	Content       string      `json:"content"`
+	Nonce         *string     `json:"nonce"`
+	ReplyToID     *uuid.UUID  `json:"replyToId,omitempty"`
+	AttachmentIDs []uuid.UUID `json:"attachmentIds,omitempty"`
 }
 
 // UpdateMessageRequest represents the JSON body for PATCH /api/v1/channels/:channelId/messages/:messageId.
@@ -46,16 +47,17 @@ type MessageReactionResponse struct {
 
 // MessageResponse matches the Message schema in api/openapi.yaml.
 type MessageResponse struct {
-	ID        uuid.UUID                 `json:"id"`
-	ChannelID uuid.UUID                 `json:"channelId"`
-	Author    MessageAuthorResponse     `json:"author"`
-	Content   string                    `json:"content"`
-	Nonce     *string                   `json:"nonce"`
-	ReplyToID *uuid.UUID                `json:"replyToId,omitempty"`
-	ReplyTo   *MessageReplyRefResponse  `json:"replyTo,omitempty"`
-	Reactions []MessageReactionResponse `json:"reactions"`
-	EditedAt  *time.Time                `json:"editedAt"`
-	CreatedAt time.Time                 `json:"createdAt"`
+	ID          uuid.UUID                 `json:"id"`
+	ChannelID   uuid.UUID                 `json:"channelId"`
+	Author      MessageAuthorResponse     `json:"author"`
+	Content     string                    `json:"content"`
+	Nonce       *string                   `json:"nonce"`
+	ReplyToID   *uuid.UUID                `json:"replyToId,omitempty"`
+	ReplyTo     *MessageReplyRefResponse  `json:"replyTo,omitempty"`
+	Reactions   []MessageReactionResponse `json:"reactions"`
+	Attachments []AttachmentResponse      `json:"attachments,omitempty"`
+	EditedAt    *time.Time                `json:"editedAt"`
+	CreatedAt   time.Time                 `json:"createdAt"`
 }
 
 // ToMessageResponse converts a domain Message into a MessageResponse DTO.
@@ -90,13 +92,14 @@ func ToMessageResponse(m domain.Message) MessageResponse {
 			DisplayName: m.Author.DisplayName,
 			AvatarURL:   m.Author.AvatarURL,
 		},
-		Content:   m.Content,
-		Nonce:     m.Nonce,
-		ReplyToID: m.ReplyToID,
-		ReplyTo:   replyRef,
-		Reactions: reactions,
-		EditedAt:  m.EditedAt,
-		CreatedAt: m.CreatedAt,
+		Content:     m.Content,
+		Nonce:       m.Nonce,
+		ReplyToID:   m.ReplyToID,
+		ReplyTo:     replyRef,
+		Reactions:   reactions,
+		Attachments: ToAttachmentResponses(m.Attachments),
+		EditedAt:    m.EditedAt,
+		CreatedAt:   m.CreatedAt,
 	}
 }
 

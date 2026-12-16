@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CompositionEvent, KeyboardEvent, MouseEvent as ReactMouseEvent } from 'react'
-import type { Channel, GuildRole, User } from '../../../core/api'
+import { getAttachmentContentUrl } from '../../../core/api'
+import type { Channel, GuildRole, MessageAttachment, User } from '../../../core/api'
 import {
   AlertCircleIcon,
   EditIcon,
@@ -14,6 +15,7 @@ import { ConfirmActionModal } from '../../workspace/components/WorkspaceModals'
 import { getInitials } from '../../workspace/utils/workspaceHelpers'
 import type { ChatMessage } from '../types'
 import { formatChatError, formatMessageTimestamp } from '../utils/messageHelpers'
+import { ImageLightbox } from './ImageLightbox'
 import { MarkdownContent } from './MarkdownContent'
 
 const REACTION_PRESETS = ['👍', '❤️', '😂', '🎉', '🔥', '👀', '✅', '🚀', '👏', '😮', '😢', '🙏'] as const
@@ -113,6 +115,10 @@ export function MessageList({
   const [reactionError, setReactionError] = useState<{
     messageId: string
     text: string
+  } | null>(null)
+  const [lightboxState, setLightboxState] = useState<{
+    attachments: MessageAttachment[]
+    index: number
   } | null>(null)
 
   const canManageChannels = role === 'owner' || role === 'admin'
@@ -580,6 +586,46 @@ export function MessageList({
                       />
                     )}
 
+                    {msg.attachments && msg.attachments.length > 0 && (
+                      <div
+                        className={`chat-attachments-grid ${
+                          msg.attachments.length === 1
+                            ? 'chat-attachments-single'
+                            : 'chat-attachments-multi'
+                        }`}
+                      >
+                        {msg.attachments.map((att, attIdx) => {
+                          const w = att.width && att.width > 0 ? att.width : 16
+                          const h = att.height && att.height > 0 ? att.height : 9
+                          return (
+                            <button
+                              key={att.id}
+                              type="button"
+                              className="chat-attachment-thumb"
+                              style={{ aspectRatio: `${w} / ${h}` }}
+                              onClick={() =>
+                                setLightboxState({
+                                  attachments: msg.attachments ?? [],
+                                  index: attIdx,
+                                })
+                              }
+                              aria-label={`Xem ảnh ${att.filename}`}
+                            >
+                              <img
+                                src={getAttachmentContentUrl(att)}
+                                alt={att.filename}
+                                width={att.width ?? undefined}
+                                height={att.height ?? undefined}
+                                loading="lazy"
+                                decoding="async"
+                                className="chat-attachment-img"
+                              />
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
+
                     {msg.optimisticStatus === 'failed' && (
                       <div className="chat-failed-bar" role="alert">
                         <span>{msg.errorMessage || 'Không thể gửi tin nhắn.'}</span>
@@ -763,6 +809,14 @@ export function MessageList({
           }
         }}
       />
+
+      {lightboxState && (
+        <ImageLightbox
+          attachments={lightboxState.attachments}
+          initialIndex={lightboxState.index}
+          onClose={() => setLightboxState(null)}
+        />
+      )}
     </>
   )
 }

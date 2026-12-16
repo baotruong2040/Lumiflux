@@ -263,3 +263,39 @@ export function MessageCircleIcon(props: IconProps) {
     </svg>
   )
 }
+
+export function ImagePlusIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" {...baseStroke} {...props}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <circle cx="8.5" cy="9.5" r="1.5" />
+      <path d="M21 15l-5-5L5 20" />
+    </svg>
+  )
+}
+
+export function DownloadIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" {...baseStroke} {...props}>
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <polyline points="7 10 12 15 17 10" />
+      <line x1="12" y1="15" x2="12" y2="3" />
+    </svg>
+  )
+}
+
+export function ChevronLeftIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" {...baseStroke} {...props}>
+      <polyline points="15 18 9 12 15 6" />
+    </svg>
+  )
+}
+
+export function ChevronRightIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" {...baseStroke} {...props}>
+      <polyline points="9 18 15 12 9 6" />
+    </svg>
+  )
+}

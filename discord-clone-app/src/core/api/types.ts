@@ -145,6 +145,19 @@ export interface MessageReaction {
   me: boolean
 }
 
+export interface MessageAttachment {
+  id: string
+  channelId: string
+  messageId?: string | null
+  filename: string
+  contentType: string
+  sizeBytes: number
+  width?: number | null
+  height?: number | null
+  url: string
+  createdAt: string
+}
+
 export interface Message {
   id: string
   channelId: string
@@ -154,6 +167,7 @@ export interface Message {
   replyToId?: string | null
   replyTo?: MessageReplyRef | null
   reactions?: MessageReaction[]
+  attachments?: MessageAttachment[]
   editedAt: string | null
   createdAt: string
 }
@@ -167,6 +181,7 @@ export interface SendMessageRequest {
   content: string
   nonce?: string
   replyToId?: string | null
+  attachmentIds?: string[]
 }
 
 export interface UpdateMessageRequest {

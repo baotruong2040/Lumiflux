@@ -5,9 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/color"
+	"image/png"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -25,6 +30,7 @@ import (
 	"github.com/truong/discord-clone-api/internal/gateway"
 	"github.com/truong/discord-clone-api/internal/router/middleware"
 	"github.com/truong/discord-clone-api/internal/service"
+	"github.com/truong/discord-clone-api/internal/storage"
 	"github.com/truong/discord-clone-api/pkg/hasher"
 	"github.com/truong/discord-clone-api/pkg/jwtutil"
 	"github.com/truong/discord-clone-api/pkg/logger"
@@ -791,6 +797,79 @@ func (r *memoryDMRepo) ListParticipantIDs(_ context.Context, channelID uuid.UUID
 	return out, nil
 }
 
+type memoryAttachmentRepo struct {
+	mu          sync.RWMutex
+	attachments map[uuid.UUID]domain.Attachment
+}
+
+func newMemoryAttachmentRepo() *memoryAttachmentRepo {
+	return &memoryAttachmentRepo{
+		attachments: make(map[uuid.UUID]domain.Attachment),
+	}
+}
+
+func (r *memoryAttachmentRepo) Create(_ context.Context, att *domain.Attachment) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	att.CreatedAt = time.Now().UTC()
+	r.attachments[att.ID] = *att
+	return nil
+}
+
+func (r *memoryAttachmentRepo) GetByID(_ context.Context, attachmentID uuid.UUID) (*domain.Attachment, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	att, ok := r.attachments[attachmentID]
+	if !ok {
+		return nil, domain.NewError(domain.ErrNotFound, "ATTACHMENT_NOT_FOUND", "attachment not found")
+	}
+	cp := att
+	return &cp, nil
+}
+
+func (r *memoryAttachmentRepo) GetByIDs(_ context.Context, ids []uuid.UUID) ([]domain.Attachment, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]domain.Attachment, 0, len(ids))
+	for _, id := range ids {
+		if att, ok := r.attachments[id]; ok {
+			out = append(out, att)
+		}
+	}
+	return out, nil
+}
+
+func (r *memoryAttachmentRepo) LinkToMessage(_ context.Context, messageID uuid.UUID, attachmentIDs []uuid.UUID) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, id := range attachmentIDs {
+		if att, ok := r.attachments[id]; ok && att.MessageID == nil {
+			msgCopy := messageID
+			att.MessageID = &msgCopy
+			r.attachments[id] = att
+		}
+	}
+	return nil
+}
+
+func (r *memoryAttachmentRepo) ListByMessages(_ context.Context, messageIDs []uuid.UUID) (map[uuid.UUID][]domain.Attachment, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	want := make(map[uuid.UUID]struct{}, len(messageIDs))
+	for _, id := range messageIDs {
+		want[id] = struct{}{}
+	}
+	out := make(map[uuid.UUID][]domain.Attachment)
+	for _, att := range r.attachments {
+		if att.MessageID != nil {
+			if _, ok := want[*att.MessageID]; ok {
+				out[*att.MessageID] = append(out[*att.MessageID], att)
+			}
+		}
+	}
+	return out, nil
+}
+
 func newTestRouter(pgErr, redisErr error) (*gin.Engine, *jwtutil.Manager) {
 	return newTestRouterWithCleanup(nil, pgErr, redisErr)
 }
@@ -819,10 +898,18 @@ func newTestRouterWithCleanup(t *testing.T, pgErr, redisErr error) (*gin.Engine,
 	guildRepo := newMemoryGuildRepo(userRepo)
 	channelRepo := newMemoryChannelRepo(guildRepo)
 	dmRepo := newMemoryDMRepo(userRepo, guildRepo)
+	attachmentRepo := newMemoryAttachmentRepo()
 	messageRepo := newMemoryMessageRepo(userRepo, guildRepo)
 	inviteRepo := newMemoryInviteRepo(guildRepo)
 	rateLimiter := newMemoryRateLimiter()
 	ticketStore := newMemoryTicketStore()
+
+	storeDir := os.TempDir()
+	if t != nil {
+		storeDir = t.TempDir()
+	}
+	objectStore, _ := storage.NewLocalStore(storeDir)
+	_ = objectStore.EnsureBucket(context.Background())
 
 	authSvc := service.NewAuthService(
 		userRepo,
@@ -835,6 +922,7 @@ func newTestRouterWithCleanup(t *testing.T, pgErr, redisErr error) (*gin.Engine,
 	guildSvc := service.NewGuildService(guildRepo, nil, domain.NoopGuildSubscriptionManager{}, domain.NoopGuildEventPublisher{})
 	inviteSvc := service.NewInviteService(guildRepo, inviteRepo, domain.NoopGuildSubscriptionManager{}, domain.NoopGuildEventPublisher{})
 	channelSvc := service.NewChannelService(guildRepo, channelRepo, domain.NoopChannelEventPublisher{})
+	attachmentSvc := service.NewAttachmentService(guildRepo, channelRepo, dmRepo, attachmentRepo, objectStore, 5*1024*1024)
 	messageSvc := service.NewMessageService(
 		guildRepo,
 		channelRepo,
@@ -843,7 +931,7 @@ func newTestRouterWithCleanup(t *testing.T, pgErr, redisErr error) (*gin.Engine,
 		domain.NoopMessageEventPublisher{},
 		cfg.MessageRateLimit,
 		cfg.MessageRateWindow,
-	).WithDMRepository(dmRepo)
+	).WithDMRepository(dmRepo).WithAttachmentRepository(attachmentRepo)
 	ticketSvc := service.NewTicketService(ticketStore, cfg.WSTicketTTL)
 
 	var wsHandler gin.HandlerFunc
@@ -863,20 +951,21 @@ func newTestRouterWithCleanup(t *testing.T, pgErr, redisErr error) (*gin.Engine,
 	}
 
 	r := New(Dependencies{
-		Config:             cfg,
-		Logger:             log,
-		TokenManager:       jwtMgr,
-		RateLimiter:        rateLimiter,
-		HealthController:   controller.NewHealthController(&stubHealthChecker{err: pgErr}, &stubHealthChecker{err: redisErr}, log),
-		AuthController:     controller.NewAuthController(authSvc),
-		UserController:     controller.NewUserController(authSvc, middleware.GetUserID),
-		DMController:       controller.NewDMController(dmSvc, middleware.GetUserID),
-		GuildController:    controller.NewGuildController(guildSvc, middleware.GetUserID),
-		InviteController:   controller.NewInviteController(inviteSvc, middleware.GetUserID),
-		ChannelController:  controller.NewChannelController(channelSvc, middleware.GetUserID),
-		MessageController:  controller.NewMessageController(messageSvc, middleware.GetUserID),
-		WSTicketController: controller.NewWSTicketController(ticketSvc, middleware.GetUserID),
-		WSHandler:          wsHandler,
+		Config:               cfg,
+		Logger:               log,
+		TokenManager:         jwtMgr,
+		RateLimiter:          rateLimiter,
+		HealthController:     controller.NewHealthController(&stubHealthChecker{err: pgErr}, &stubHealthChecker{err: redisErr}, log),
+		AuthController:       controller.NewAuthController(authSvc),
+		UserController:       controller.NewUserController(authSvc, middleware.GetUserID),
+		DMController:         controller.NewDMController(dmSvc, middleware.GetUserID),
+		GuildController:      controller.NewGuildController(guildSvc, middleware.GetUserID),
+		InviteController:     controller.NewInviteController(inviteSvc, middleware.GetUserID),
+		ChannelController:    controller.NewChannelController(channelSvc, middleware.GetUserID),
+		MessageController:    controller.NewMessageController(messageSvc, middleware.GetUserID),
+		AttachmentController: controller.NewAttachmentController(attachmentSvc, middleware.GetUserID),
+		WSTicketController:   controller.NewWSTicketController(ticketSvc, middleware.GetUserID),
+		WSHandler:            wsHandler,
 	})
 
 	return r, jwtMgr
@@ -1465,4 +1554,89 @@ func TestRouter_DirectMessageAndUserSearchRoutes(t *testing.T) {
 		Content: "Intruder attempt",
 	}, charlieHdr).Code)
 }
+
+func TestRouter_AttachmentUploadLinkAndValidationRoutes(t *testing.T) {
+	r, _ := newTestRouter(nil, nil)
+
+	reg := func(username string) dto.AuthResponse {
+		rec := doJSONRequest(t, r, http.MethodPost, "/api/v1/auth/register", dto.RegisterRequest{
+			Username:    username,
+			Email:       username + "@example.com",
+			DisplayName: username,
+			Password:    "Password123!",
+		}, nil)
+		require.Equal(t, http.StatusCreated, rec.Code)
+		var out dto.AuthResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+		return out
+	}
+
+	owner := reg("att_r_owner")
+	outsider := reg("att_r_outsider")
+	ownerHdr := map[string]string{"Authorization": "Bearer " + owner.AccessToken}
+
+	rec := doJSONRequest(t, r, http.MethodPost, "/api/v1/guilds", dto.CreateGuildRequest{Name: "Attachment Router Guild"}, ownerHdr)
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var guild dto.GuildResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &guild))
+
+	rec = doJSONRequest(t, r, http.MethodGet, "/api/v1/guilds/"+guild.ID.String()+"/channels", nil, ownerHdr)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var channels []dto.ChannelResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &channels))
+	chID := channels[0].ID
+
+	uploadMultipart := func(token, filename string, data []byte) *httptest.ResponseRecorder {
+		var body bytes.Buffer
+		writer := multipart.NewWriter(&body)
+		part, err := writer.CreateFormFile("file", filename)
+		require.NoError(t, err)
+		_, err = part.Write(data)
+		require.NoError(t, err)
+		require.NoError(t, writer.Close())
+
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/channels/"+chID.String()+"/attachments", &body)
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Content-Type", writer.FormDataContentType())
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		return rec
+	}
+
+	img := image.NewRGBA(image.Rect(0, 0, 8, 6))
+	img.Set(0, 0, color.RGBA{R: 255, G: 0, B: 0, A: 255})
+	var pngBuf bytes.Buffer
+	require.NoError(t, png.Encode(&pngBuf, img))
+	pngBytes := pngBuf.Bytes()
+
+	// Outsider blocked -> 403; SVG rejected -> 400
+	assert.Equal(t, http.StatusForbidden, uploadMultipart(outsider.AccessToken, "test.png", pngBytes).Code)
+	assert.Equal(t, http.StatusBadRequest, uploadMultipart(owner.AccessToken, "bad.svg", []byte("<svg></svg>")).Code)
+
+	// Valid PNG -> 201 + dimensions
+	rec = uploadMultipart(owner.AccessToken, "valid.png", pngBytes)
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var att dto.AttachmentResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &att))
+	assert.Equal(t, "image/png", att.ContentType)
+	require.NotNil(t, att.Width)
+	assert.Equal(t, 8, *att.Width)
+
+	// Attach to image-only message and retrieve media bytes
+	rec = doJSONRequest(t, r, http.MethodPost, "/api/v1/channels/"+chID.String()+"/messages", dto.SendMessageRequest{
+		Content:       "",
+		AttachmentIDs: []uuid.UUID{att.ID},
+	}, ownerHdr)
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var msg dto.MessageResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &msg))
+	require.Len(t, msg.Attachments, 1)
+	assert.Equal(t, att.ID, msg.Attachments[0].ID)
+
+	mediaRec := doJSONRequest(t, r, http.MethodGet, att.URL, nil, nil)
+	require.Equal(t, http.StatusOK, mediaRec.Code)
+	assert.Equal(t, "nosniff", mediaRec.Header().Get("X-Content-Type-Options"))
+	assert.Equal(t, pngBytes, mediaRec.Body.Bytes())
+}
+
 

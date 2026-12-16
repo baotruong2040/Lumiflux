@@ -117,8 +117,9 @@ export function createHttpClient(options: CreateHttpClientOptions): HttpClient {
     const headers: Record<string, string> = {
       ...opts.headers,
     }
+    const isFormData = typeof FormData !== 'undefined' && opts.body instanceof FormData
 
-    if (opts.body !== undefined) {
+    if (opts.body !== undefined && !isFormData && !headers['Content-Type'] && !headers['content-type']) {
       headers['Content-Type'] = 'application/json'
     }
 
@@ -133,7 +134,12 @@ export function createHttpClient(options: CreateHttpClientOptions): HttpClient {
     const res = await fetchFn(`${baseUrl}${normalizedPath}`, {
       method,
       headers,
-      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      body:
+        opts.body === undefined
+          ? undefined
+          : isFormData
+            ? (opts.body as BodyInit)
+            : JSON.stringify(opts.body),
       signal: opts.signal,
     })
 
@@ -198,6 +204,15 @@ export function createHttpClient(options: CreateHttpClientOptions): HttpClient {
 export const httpClient = createHttpClient({
   baseUrl: DEFAULT_BASE_URL,
 })
+
+export function resolveApiUrl(path: string): string {
+  if (/^https?:\/\//i.test(path) || path.startsWith('blob:') || path.startsWith('data:')) {
+    return path
+  }
+  const base = trimTrailingSlash(DEFAULT_BASE_URL)
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`
+  return `${base}${normalizedPath}`
+}
 
 export function configureHttpClientAuth(hooks: HttpClientAuthHooks): void {
   httpClient.setAuthHooks(hooks)

@@ -604,6 +604,7 @@ export function ChatArea({
 
               <MessageComposer
                 key={`composer-${activeChannel.id}`}
+                channelId={activeChannel.id}
                 channelName={activeChannel.name}
                 isDm={isDmMode}
                 inputRef={composerInputRef}
