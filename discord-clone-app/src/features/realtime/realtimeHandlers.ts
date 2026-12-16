@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query'
 import type { Channel, Guild, GuildMember, Message } from '../../core/api'
 import type { GatewayEvent } from '../../core/gateway'
+import { sendDesktopNotification, shouldNotifyForMessage } from '../../core/platform'
 import {
   applyReactionAdd,
   applyReactionRemove,
@@ -10,6 +11,7 @@ import {
 } from '../chat/utils/messageHelpers'
 import type { MessagesInfiniteData } from '../chat/utils/messageHelpers'
 import { useDmStore } from '../dm/dmStore'
+import { useNotificationStore } from '../notifications/notificationStore'
 import { useWorkspaceStore } from '../workspace/store/workspaceStore'
 import { useTypingStore } from './typingStore'
 
@@ -42,7 +44,8 @@ export function applyGatewayEventToCache(
         upsertIncomingMessage(old, msg),
       )
       useTypingStore.getState().clearUserTyping(event.d.channelId, event.d.author.id)
-      if (event.d.guildId === null) {
+      const isDm = event.d.guildId === null
+      if (isDm) {
         void queryClient.invalidateQueries({ queryKey: ['dms'] })
         const currentChannelId =
           activeChannelId !== undefined
@@ -54,6 +57,32 @@ export function applyGatewayEventToCache(
         ) {
           useDmStore.getState().incrementUnread(event.d.channelId)
         }
+      }
+
+      const notifPrefs = useNotificationStore.getState()
+      const isSelf = Boolean(currentUserId && event.d.author.id === currentUserId)
+      const isDocumentHidden = typeof document !== 'undefined' && document.hidden
+      if (
+        shouldNotifyForMessage({
+          enabled: notifPrefs.enabled,
+          dmOnly: notifPrefs.dmOnly,
+          isDm,
+          isSelf,
+          isDocumentHidden,
+        })
+      ) {
+        const sender = event.d.author.displayName || event.d.author.username
+        const trimmed = event.d.content.trim()
+        const body = trimmed
+          ? trimmed.slice(0, 140)
+          : event.d.attachments && event.d.attachments.length > 0
+            ? 'Đã gửi một hình ảnh đính kèm.'
+            : 'Đã gửi một tin nhắn mới.'
+        void sendDesktopNotification({
+          title: isDm ? `Tin nhắn riêng từ ${sender}` : `Tin nhắn mới từ ${sender}`,
+          body,
+          tag: `msg-${event.d.channelId}`,
+        })
       }
       return
     }

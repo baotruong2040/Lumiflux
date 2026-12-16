@@ -1,5 +1,11 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { ChangeEvent, FormEvent, KeyboardEvent as ReactKeyboardEvent } from 'react'
+import {
+  getNotificationPermission,
+  requestNotificationPermission,
+  sendDesktopNotification,
+} from '../../../core/platform'
+import type { NotificationPermissionState } from '../../../core/platform'
 import { shouldDisablePixelCursor } from '../../../cursor/cursorManifest'
 import type { CursorPackId } from '../../../cursor/cursorManifest'
 import { useCursorStore } from '../../../cursor/cursorStore'
@@ -9,6 +15,7 @@ import {
 } from '../../../theme/applyTheme'
 import type { PresetThemeId } from '../../../theme/applyTheme'
 import { useThemeStore } from '../../../theme/themeStore'
+import { useNotificationStore } from '../../notifications/notificationStore'
 import { AlertCircleIcon, CheckIcon } from './Icons'
 import { Modal } from './Modal'
 import './SettingsModal.css'
@@ -18,7 +25,7 @@ export interface SettingsModalProps {
   onClose: () => void
 }
 
-type SettingsTabId = 'appearance' | 'cursor'
+type SettingsTabId = 'appearance' | 'cursor' | 'notifications'
 
 function buildSampleCustomJson(preset: PresetThemeId): string {
   const meta = PRESET_THEME_METADATA.find((p) => p.id === preset)
@@ -38,6 +45,8 @@ function SettingsModalBody() {
   const panelIdAppearance = useId()
   const tabIdCursor = useId()
   const panelIdCursor = useId()
+  const tabIdNotifications = useId()
+  const panelIdNotifications = useId()
   const jsonInputId = useId()
   const fileInputId = useId()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
@@ -53,6 +62,26 @@ function SettingsModalBody() {
 
   const cursorPack = useCursorStore((s) => s.packId)
   const setCursorPack = useCursorStore((s) => s.setPackId)
+
+  const notificationEnabled = useNotificationStore((s) => s.enabled)
+  const dmOnly = useNotificationStore((s) => s.dmOnly)
+  const setNotificationEnabled = useNotificationStore((s) => s.setEnabled)
+  const setDmOnly = useNotificationStore((s) => s.setDmOnly)
+
+  const [notifPermission, setNotifPermission] = useState<NotificationPermissionState>('default')
+  const [notifStatus, setNotifStatus] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    void getNotificationPermission().then((perm) => {
+      if (!cancelled) {
+        setNotifPermission(perm)
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const isCoarsePointer = queryMedia('(pointer: coarse)')
   const prefersReducedMotion = queryMedia('(prefers-reduced-motion: reduce)')
@@ -78,6 +107,12 @@ function SettingsModalBody() {
       label: 'Con trỏ',
       tabId: tabIdCursor,
       panelId: panelIdCursor,
+    },
+    {
+      id: 'notifications',
+      label: 'Thông báo',
+      tabId: tabIdNotifications,
+      panelId: panelIdNotifications,
     },
   ]
 
@@ -188,6 +223,35 @@ function SettingsModalBody() {
 
   function handleSelectCursor(nextPack: CursorPackId) {
     setCursorPack(nextPack)
+  }
+
+  async function handleRequestNotifPermission() {
+    setNotifStatus(null)
+    const nextPerm = await requestNotificationPermission()
+    setNotifPermission(nextPerm)
+    if (nextPerm === 'granted') {
+      setNotifStatus('Đã cấp quyền thông báo cho Lumiflux.')
+    } else if (nextPerm === 'denied') {
+      setNotifStatus('Quyền thông báo đang bị chặn trong cài đặt hệ thống hoặc trình duyệt.')
+    } else if (nextPerm === 'unsupported') {
+      setNotifStatus('Môi trường hiện tại không hỗ trợ thông báo desktop.')
+    } else {
+      setNotifStatus('Chưa hoàn tất cấp quyền thông báo.')
+    }
+  }
+
+  async function handleTestNotification() {
+    setNotifStatus(null)
+    const sent = await sendDesktopNotification({
+      title: 'Lumiflux',
+      body: 'Thông báo thử nghiệm đang hoạt động ổn định.',
+      tag: 'lumiflux-test',
+    })
+    if (sent) {
+      setNotifStatus('Đã gửi thông báo thử nghiệm.')
+    } else {
+      setNotifStatus('Chưa thể gửi thông báo thử vì chưa có quyền hoặc thiếu hỗ trợ hệ thống.')
+    }
   }
 
   return (
@@ -429,6 +493,111 @@ function SettingsModalBody() {
                 </div>
               ))}
             </div>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'notifications' && (
+        <div
+          id={panelIdNotifications}
+          role="tabpanel"
+          aria-labelledby={tabIdNotifications}
+          className="ws-settings-section"
+        >
+          <div>
+            <h3 className="ws-settings-heading">Thông báo desktop</h3>
+            <p className="ws-settings-desc">
+              Nhận thông báo khi có tin nhắn mới lúc cửa sổ Lumiflux đang ở nền. Hỗ trợ đồng bộ
+              trên ứng dụng Desktop và trình duyệt web.
+            </p>
+          </div>
+
+          <div className="ws-notif-permission-card">
+            <div className="ws-notif-permission-meta">
+              <span className="ws-label">Trạng thái quyền hệ thống</span>
+              <span
+                className={`ws-notif-status-pill ${
+                  notifPermission === 'granted'
+                    ? 'ws-notif-status-granted'
+                    : notifPermission === 'denied'
+                      ? 'ws-notif-status-denied'
+                      : ''
+                }`}
+              >
+                {notifPermission === 'granted' && 'Đã cấp quyền'}
+                {notifPermission === 'denied' && 'Đã từ chối'}
+                {notifPermission === 'default' && 'Chưa cấp quyền'}
+                {notifPermission === 'unsupported' && 'Không hỗ trợ trên thiết bị này'}
+              </span>
+            </div>
+
+            {notifPermission !== 'granted' && notifPermission !== 'unsupported' && (
+              <button
+                type="button"
+                className="ws-btn ws-btn-primary"
+                onClick={() => void handleRequestNotifPermission()}
+              >
+                Xin quyền thông báo
+              </button>
+            )}
+          </div>
+
+          <div className="ws-switch-list">
+            <div className="ws-switch-row">
+              <div className="ws-switch-copy">
+                <span className="ws-switch-title">Bật thông báo khi cửa sổ đang ẩn</span>
+                <span className="ws-settings-desc">
+                  Hiển thị thông báo hệ thống cho tin nhắn mới từ thành viên khác.
+                </span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={notificationEnabled}
+                aria-label="Bật thông báo khi cửa sổ đang ẩn"
+                className="ws-switch-btn"
+                onClick={() => setNotificationEnabled(!notificationEnabled)}
+              >
+                <span className="ws-switch-thumb" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="ws-switch-row">
+              <div className="ws-switch-copy">
+                <span className="ws-switch-title">Chỉ thông báo tin nhắn riêng (DM)</span>
+                <span className="ws-settings-desc">
+                  Bỏ qua thông báo từ các kênh công khai trong server để giảm gián đoạn.
+                </span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={dmOnly}
+                aria-label="Chỉ thông báo tin nhắn riêng (DM)"
+                className="ws-switch-btn"
+                disabled={!notificationEnabled}
+                onClick={() => setDmOnly(!dmOnly)}
+              >
+                <span className="ws-switch-thumb" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+
+          {notifStatus && (
+            <div className="ws-alert ws-alert-info" role="status" aria-live="polite">
+              <AlertCircleIcon />
+              <span>{notifStatus}</span>
+            </div>
+          )}
+
+          <div className="ws-settings-actions">
+            <button
+              type="button"
+              className="ws-btn ws-btn-ghost"
+              onClick={() => void handleTestNotification()}
+            >
+              Gửi thông báo thử
+            </button>
           </div>
         </div>
       )}

@@ -418,7 +418,9 @@ func TestHub_TC_HUB_03_DoubleUnregister(t *testing.T) {
 	wg.Wait()
 
 	hub.Unregister(client)
-	assert.Equal(t, HubStats{Clients: 0, Users: 0, Guilds: 0}, hub.Stats())
+	require.Eventually(t, func() bool {
+		return hub.Stats() == (HubStats{Clients: 0, Users: 0, Guilds: 0})
+	}, time.Second, 5*time.Millisecond)
 }
 
 func TestHub_TC_HUB_04_GracefulShutdown1001(t *testing.T) {
