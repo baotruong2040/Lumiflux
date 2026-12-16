@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { voiceApi } from '../src/core/api/index.ts'
 import type { GatewayOutboundFrame } from '../src/core/gateway/index.ts'
 import { parseGatewayFrame } from '../src/core/gateway/index.ts'
 import { isPolitePeer, VoiceManager } from '../src/features/voice/VoiceManager.ts'
@@ -472,3 +473,48 @@ test('VoiceManager handles Perfect Negotiation, ICE candidate queuing, multi-tab
   assert.equal(listenSent.some((f) => f.t === 'VOICE_LEAVE'), true)
   useVoiceStore.getState().clearAll()
 })
+
+test('voiceApi.listGuildVoiceStates uses /api/v1 prefix and returns states + iceServers', async () => {
+  const originalFetch = globalThis.fetch
+  const requestedUrls: string[] = []
+  globalThis.fetch = (async (input) => {
+    requestedUrls.push(String(input))
+    return new Response(
+      JSON.stringify({
+        states: [
+          {
+            guildId: 'g-123',
+            channelId: 'vc-1',
+            userId: 'u-1',
+            sessionId: 'sess-1',
+            username: 'alice',
+            displayName: 'Alice',
+            avatarUrl: null,
+            selfMute: false,
+            selfDeaf: false,
+            joinedAt: '2026-12-16T00:00:00Z',
+          },
+        ],
+        iceServers: [{ urls: ['stun:stun.l.google.com:19302'] }],
+      }),
+      {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      },
+    )
+  }) as typeof fetch
+
+  try {
+    const result = await voiceApi.listGuildVoiceStates('g-123')
+    assert.equal(requestedUrls.length, 1)
+    assert.equal(requestedUrls[0].endsWith('/api/v1/guilds/g-123/voice-states'), true)
+    assert.equal(requestedUrls[0].includes('/api/v1/api/v1'), false)
+    assert.equal(result.states.length, 1)
+    assert.equal(result.states[0]?.userId, 'u-1')
+    assert.equal(result.iceServers.length, 1)
+    assert.deepEqual(result.iceServers[0]?.urls, ['stun:stun.l.google.com:19302'])
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+

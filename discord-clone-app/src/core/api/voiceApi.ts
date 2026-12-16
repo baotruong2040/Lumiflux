@@ -3,6 +3,6 @@ import type { GuildVoiceStatesResponse } from './types'
 
 export const voiceApi = {
   listGuildVoiceStates(guildId: string): Promise<GuildVoiceStatesResponse> {
-    return httpClient.get<GuildVoiceStatesResponse>(`/guilds/${guildId}/voice-states`)
+    return httpClient.get<GuildVoiceStatesResponse>(`/api/v1/guilds/${guildId}/voice-states`)
   },
 }
