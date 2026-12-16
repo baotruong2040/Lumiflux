@@ -6,6 +6,7 @@ import type {
   GuildMember,
   Invite,
   UpdateGuildRequest,
+  UpdateMemberRoleRequest,
 } from './types'
 
 export const guildApi = {
@@ -31,6 +32,17 @@ export const guildApi = {
 
   listMembers(guildId: string): Promise<GuildMember[]> {
     return httpClient.get<GuildMember[]>(`/api/v1/guilds/${guildId}/members`)
+  },
+
+  updateMemberRole(
+    guildId: string,
+    userId: string,
+    payload: UpdateMemberRoleRequest,
+  ): Promise<GuildMember> {
+    return httpClient.patch<GuildMember>(
+      `/api/v1/guilds/${guildId}/members/${userId}/role`,
+      payload,
+    )
   },
 
   leaveGuild(guildId: string): Promise<void> {

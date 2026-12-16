@@ -141,6 +141,55 @@ func (r *stubGuildRepo) ListMembers(_ context.Context, guildID uuid.UUID) ([]dom
 	return out, nil
 }
 
+func (r *stubGuildRepo) UpdateMemberRole(_ context.Context, guildID, userID uuid.UUID, role domain.Role) (*domain.GuildMember, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	mems := r.members[guildID]
+	m, ok := mems[userID]
+	if !ok {
+		return nil, domain.NewError(domain.ErrNotFound, "MEMBER_NOT_FOUND", "member not found")
+	}
+	m.Role = role
+	if u, hasUser := r.users[userID]; hasUser {
+		m.User = u
+	}
+	mems[userID] = m
+	cp := m
+	return &cp, nil
+}
+
+func (r *stubGuildRepo) TransferOwnership(_ context.Context, guildID, currentOwnerID, targetUserID uuid.UUID) (*domain.GuildMember, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	g, ok := r.guilds[guildID]
+	if !ok {
+		return nil, domain.NewError(domain.ErrNotFound, "GUILD_NOT_FOUND", "guild not found")
+	}
+	if g.OwnerID != currentOwnerID {
+		return nil, domain.NewError(domain.ErrForbidden, "FORBIDDEN", "only guild owner can transfer ownership")
+	}
+	mems := r.members[guildID]
+	target, ok := mems[targetUserID]
+	if !ok {
+		return nil, domain.NewError(domain.ErrNotFound, "MEMBER_NOT_FOUND", "member not found")
+	}
+	owner, ok := mems[currentOwnerID]
+	if !ok {
+		return nil, domain.NewError(domain.ErrNotFound, "MEMBER_NOT_FOUND", "owner member not found")
+	}
+	g.OwnerID = targetUserID
+	r.guilds[guildID] = g
+	owner.Role = domain.RoleAdmin
+	mems[currentOwnerID] = owner
+	target.Role = domain.RoleOwner
+	if u, hasUser := r.users[targetUserID]; hasUser {
+		target.User = u
+	}
+	mems[targetUserID] = target
+	cp := target
+	return &cp, nil
+}
+
 func (r *stubGuildRepo) RemoveMember(_ context.Context, guildID, userID uuid.UUID) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -187,9 +236,16 @@ func (s *spySubManager) Unsubscribe(_ context.Context, userID, guildID uuid.UUID
 	s.unsubscribed = append(s.unsubscribed, subCall{userID: userID, guildID: guildID})
 }
 
+type memberUpdateCall struct {
+	guildID uuid.UUID
+	userID  uuid.UUID
+	role    domain.Role
+}
+
 type recordingGuildPublisher struct {
 	mu          sync.Mutex
 	membersAdd  []domain.GuildMember
+	membersUpd  []memberUpdateCall
 	membersLeft []struct {
 		guildID uuid.UUID
 		user    domain.User
@@ -201,6 +257,12 @@ func (p *recordingGuildPublisher) PublishGuildMemberAdd(_ context.Context, _ uui
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.membersAdd = append(p.membersAdd, member)
+}
+
+func (p *recordingGuildPublisher) PublishGuildMemberUpdate(_ context.Context, guildID, userID uuid.UUID, role domain.Role) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.membersUpd = append(p.membersUpd, memberUpdateCall{guildID: guildID, userID: userID, role: role})
 }
 
 func (p *recordingGuildPublisher) PublishGuildMemberRemove(_ context.Context, guildID uuid.UUID, user domain.User) {
@@ -335,4 +397,56 @@ func TestGuildService_LeaveGuildAndADR007(t *testing.T) {
 	// Already left -> 403
 	err = svc.LeaveGuild(context.Background(), memberID, guild.ID)
 	assert.True(t, errors.Is(err, domain.ErrForbidden))
+}
+
+func TestGuildService_RoleManagementAndOwnershipTransfer(t *testing.T) {
+	repo := newStubGuildRepo()
+	subs := &spySubManager{}
+	pub := &recordingGuildPublisher{}
+	ownerID := idgen.MustUUIDv7()
+	memberID := idgen.MustUUIDv7()
+	outsiderID := idgen.MustUUIDv7()
+	repo.seedUser(ownerID, "role_owner")
+	repo.seedUser(memberID, "role_member")
+	repo.seedUser(outsiderID, "role_outsider")
+
+	svc := NewGuildService(repo, nil, subs, pub)
+	guild, err := svc.CreateGuild(context.Background(), ownerID, CreateGuildInput{Name: "Governance"})
+	require.NoError(t, err)
+	repo.members[guild.ID][memberID] = domain.GuildMember{GuildID: guild.ID, UserID: memberID, Role: domain.RoleMember}
+
+	// Invalid role / self change -> 400; non-owner -> 403
+	_, err = svc.UpdateMemberRole(context.Background(), ownerID, guild.ID, memberID, domain.Role("moderator"))
+	assert.ErrorIs(t, err, domain.ErrValidation)
+
+	_, err = svc.UpdateMemberRole(context.Background(), ownerID, guild.ID, ownerID, domain.RoleAdmin)
+	assert.ErrorIs(t, err, domain.ErrValidation)
+
+	_, err = svc.UpdateMemberRole(context.Background(), memberID, guild.ID, ownerID, domain.RoleMember)
+	assert.ErrorIs(t, err, domain.ErrForbidden)
+
+	_, err = svc.UpdateMemberRole(context.Background(), outsiderID, guild.ID, memberID, domain.RoleAdmin)
+	assert.ErrorIs(t, err, domain.ErrForbidden)
+
+	// Promote member -> admin
+	updated, err := svc.UpdateMemberRole(context.Background(), ownerID, guild.ID, memberID, domain.RoleAdmin)
+	require.NoError(t, err)
+	assert.Equal(t, domain.RoleAdmin, updated.Role)
+
+	// Demote admin -> member
+	updated, err = svc.UpdateMemberRole(context.Background(), ownerID, guild.ID, memberID, domain.RoleMember)
+	require.NoError(t, err)
+	assert.Equal(t, domain.RoleMember, updated.Role)
+
+	// Transfer ownership -> target becomes owner, former owner becomes admin
+	updated, err = svc.UpdateMemberRole(context.Background(), ownerID, guild.ID, memberID, domain.RoleOwner)
+	require.NoError(t, err)
+	assert.Equal(t, domain.RoleOwner, updated.Role)
+	assert.Equal(t, memberID, repo.guilds[guild.ID].OwnerID)
+	assert.Equal(t, domain.RoleAdmin, repo.members[guild.ID][ownerID].Role)
+
+	require.GreaterOrEqual(t, len(pub.membersUpd), 4)
+	lastTwo := pub.membersUpd[len(pub.membersUpd)-2:]
+	assert.Equal(t, memberUpdateCall{guildID: guild.ID, userID: memberID, role: domain.RoleOwner}, lastTwo[0])
+	assert.Equal(t, memberUpdateCall{guildID: guild.ID, userID: ownerID, role: domain.RoleAdmin}, lastTwo[1])
 }

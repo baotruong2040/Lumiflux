@@ -1387,3 +1387,87 @@
     flex-direction: column;
   }
 }
+
+.ws-member-item-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border-radius: var(--radius-xs);
+}
+
+.ws-member-item-stack:hover {
+  background-color: var(--bg-modifier-hover);
+}
+
+.ws-member-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.ws-member-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-left: 43px;
+}
+
+.ws-member-role-btn {
+  min-height: 28px;
+  padding: 2px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ws-member-role-btn:hover:not(:disabled) {
+  border-color: var(--accent-primary);
+  background-color: var(--bg-modifier-hover);
+}
+
+.ws-member-role-btn-danger {
+  color: var(--status-danger-text);
+}
+
+.ws-member-role-btn-danger:hover:not(:disabled) {
+  border-color: var(--status-danger-border);
+  background-color: var(--status-danger-bg);
+}
+
+.ws-member-role-btn:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
+}
+
+.ws-member-role-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.ws-member-role-error {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--status-danger-border);
+  border-radius: var(--radius-xs);
+  background-color: var(--status-danger-bg);
+  color: var(--status-danger-text);
+  font-size: 12px;
+}
+
+@media (max-width: 719px) {
+  .ws-member-actions {
+    padding-left: 0;
+  }
+
+  .ws-member-role-btn {
+    min-height: 44px;
+    padding: 6px 12px;
+    font-size: 13px;
+  }
+}
+

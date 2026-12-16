@@ -109,6 +109,53 @@ func (r *MessageRepository) ListByChannel(
 	return messages, nil
 }
 
+// SearchByGuild queries non-deleted guild messages matching query via the GIN tsvector index.
+func (r *MessageRepository) SearchByGuild(
+	ctx context.Context,
+	params domain.SearchMessagesParams,
+) ([]domain.MessageSearchResult, error) {
+	const query = `
+		SELECT
+			m.id, m.channel_id, m.author_id, m.content, m.reply_to_id, m.edited_at, m.deleted_at, m.created_at,
+			u.id, u.username, u.display_name, u.avatar_url,
+			rm.id, rm.author_id, ru.username, ru.display_name, rm.content, rm.deleted_at,
+			c.name
+		FROM messages m
+		INNER JOIN channels c ON c.id = m.channel_id
+		INNER JOIN users u ON u.id = m.author_id
+		LEFT JOIN messages rm ON rm.id = m.reply_to_id
+		LEFT JOIN users ru ON ru.id = rm.author_id
+		WHERE c.guild_id = $1
+			AND m.deleted_at IS NULL
+			AND ($2::uuid IS NULL OR m.channel_id = $2)
+			AND m.search_tsv @@ plainto_tsquery('simple', $3)
+		ORDER BY m.id DESC
+		LIMIT $4`
+
+	rows, err := r.pool.Query(ctx, query, params.GuildID, params.ChannelID, params.Query, params.Limit)
+	if err != nil {
+		return nil, fmt.Errorf("search guild messages: %w", err)
+	}
+	defer rows.Close()
+
+	results := make([]domain.MessageSearchResult, 0)
+	for rows.Next() {
+		var channelName string
+		m, scanErr := r.scanMessageWithExtra(rows, &channelName)
+		if scanErr != nil {
+			return nil, fmt.Errorf("scan search result: %w", scanErr)
+		}
+		results = append(results, domain.MessageSearchResult{
+			Message:     *m,
+			ChannelName: channelName,
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate search results: %w", err)
+	}
+	return results, nil
+}
+
 // GetByID returns an active (non-deleted) message joined with its author and reply summary.
 func (r *MessageRepository) GetByID(ctx context.Context, messageID uuid.UUID) (*domain.Message, error) {
 	const query = `
@@ -258,6 +305,10 @@ func truncateReplyPreview(content string, maxRunes int) string {
 }
 
 func (r *MessageRepository) scanMessage(row rowScanner) (*domain.Message, error) {
+	return r.scanMessageWithExtra(row)
+}
+
+func (r *MessageRepository) scanMessageWithExtra(row rowScanner, extra ...any) (*domain.Message, error) {
 	var (
 		m                domain.Message
 		replyMsgID       *uuid.UUID
@@ -267,7 +318,7 @@ func (r *MessageRepository) scanMessage(row rowScanner) (*domain.Message, error)
 		replyContent     *string
 		replyDeletedAt   *time.Time
 	)
-	err := row.Scan(
+	dest := []any{
 		&m.ID,
 		&m.ChannelID,
 		&m.AuthorID,
@@ -286,7 +337,10 @@ func (r *MessageRepository) scanMessage(row rowScanner) (*domain.Message, error)
 		&replyDisplayName,
 		&replyContent,
 		&replyDeletedAt,
-	)
+	}
+	dest = append(dest, extra...)
+
+	err := row.Scan(dest...)
 	if err != nil {
 		return nil, err
 	}

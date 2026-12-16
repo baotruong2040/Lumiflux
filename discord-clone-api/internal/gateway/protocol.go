@@ -35,6 +35,7 @@ const (
 	EventMessageReactionRemove = "MESSAGE_REACTION_REMOVE"
 	EventPresenceUpdate        = "PRESENCE_UPDATE"
 	EventGuildMemberAdd        = "GUILD_MEMBER_ADD"
+	EventGuildMemberUpdate     = "GUILD_MEMBER_UPDATE"
 	EventGuildMemberRemove     = "GUILD_MEMBER_REMOVE"
 	EventGuildDelete           = "GUILD_DELETE"
 	EventChannelCreate         = "CHANNEL_CREATE"

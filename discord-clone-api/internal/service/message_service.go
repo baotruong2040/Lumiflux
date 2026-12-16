@@ -110,6 +110,73 @@ func (s *MessageService) ListMessages(
 	return msgs, nil
 }
 
+// SearchGuildMessages searches non-deleted messages within guildID using full-text indexing.
+func (s *MessageService) SearchGuildMessages(
+	ctx context.Context,
+	userID, guildID uuid.UUID,
+	channelID *uuid.UUID,
+	rawQuery string,
+	limit int,
+) ([]domain.MessageSearchResult, error) {
+	if _, _, err := loadGuildAndMember(ctx, s.guilds, userID, guildID); err != nil {
+		return nil, err
+	}
+
+	query := strings.TrimSpace(rawQuery)
+	qLen := utf8.RuneCountInString(query)
+	if qLen < 1 || qLen > 200 {
+		return nil, domain.NewError(domain.ErrValidation, "VALIDATION_ERROR", "search query must be between 1 and 200 characters")
+	}
+
+	if limit == 0 {
+		limit = 25
+	}
+	if limit < 1 || limit > 50 {
+		return nil, domain.NewError(domain.ErrValidation, "VALIDATION_ERROR", "limit must be between 1 and 50")
+	}
+
+	var filteredChannelID *uuid.UUID
+	if channelID != nil {
+		ch, err := s.channels.GetByID(ctx, *channelID)
+		if err != nil {
+			return nil, err
+		}
+		if ch.GuildID != guildID {
+			return nil, domain.NewError(domain.ErrNotFound, "CHANNEL_NOT_FOUND", "channel not found in this guild")
+		}
+		idCopy := *channelID
+		filteredChannelID = &idCopy
+	}
+
+	results, err := s.messages.SearchByGuild(ctx, domain.SearchMessagesParams{
+		GuildID:   guildID,
+		ChannelID: filteredChannelID,
+		Query:     query,
+		Limit:     limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if len(results) > 0 {
+		ids := make([]uuid.UUID, 0, len(results))
+		for _, r := range results {
+			ids = append(ids, r.Message.ID)
+		}
+		reactionsMap, reactErr := s.messages.ListReactionsByMessages(ctx, ids, userID)
+		if reactErr != nil {
+			return nil, reactErr
+		}
+		for i := range results {
+			if list := reactionsMap[results[i].Message.ID]; len(list) > 0 {
+				results[i].Message.Reactions = list
+			}
+		}
+	}
+
+	return results, nil
+}
+
 // SendMessage creates a message after checking membership, content/nonce/reply validation, and user rate limit.
 func (s *MessageService) SendMessage(
 	ctx context.Context,

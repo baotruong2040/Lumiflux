@@ -90,6 +90,7 @@ func New(deps Dependencies) *gin.Engine {
 			guilds.PATCH("/:guildId", deps.GuildController.Update)
 			guilds.DELETE("/:guildId", deps.GuildController.Delete)
 			guilds.GET("/:guildId/members", deps.GuildController.ListMembers)
+			guilds.PATCH("/:guildId/members/:userId/role", deps.GuildController.UpdateMemberRole)
 			guilds.DELETE("/:guildId/members/@me", deps.GuildController.Leave)
 			if deps.InviteController != nil {
 				guilds.POST("/:guildId/invites", deps.InviteController.Create)
@@ -97,6 +98,9 @@ func New(deps Dependencies) *gin.Engine {
 			if deps.ChannelController != nil {
 				guilds.GET("/:guildId/channels", deps.ChannelController.List)
 				guilds.POST("/:guildId/channels", deps.ChannelController.Create)
+			}
+			if deps.MessageController != nil {
+				guilds.GET("/:guildId/messages/search", deps.MessageController.Search)
 			}
 		}
 	}

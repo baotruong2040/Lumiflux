@@ -264,6 +264,53 @@ func (r *memoryGuildRepo) ListMembers(ctx context.Context, guildID uuid.UUID) ([
 	return out, nil
 }
 
+func (r *memoryGuildRepo) UpdateMemberRole(ctx context.Context, guildID, userID uuid.UUID, role domain.Role) (*domain.GuildMember, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	m, ok := r.members[guildID][userID]
+	if !ok {
+		return nil, domain.NewError(domain.ErrNotFound, "MEMBER_NOT_FOUND", "member not found")
+	}
+	m.Role = role
+	if u, err := r.users.GetByID(ctx, userID); err == nil {
+		m.User = *u
+	}
+	r.members[guildID][userID] = m
+	cp := m
+	return &cp, nil
+}
+
+func (r *memoryGuildRepo) TransferOwnership(ctx context.Context, guildID, currentOwnerID, targetUserID uuid.UUID) (*domain.GuildMember, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	g, ok := r.guilds[guildID]
+	if !ok {
+		return nil, domain.NewError(domain.ErrNotFound, "GUILD_NOT_FOUND", "guild not found")
+	}
+	if g.OwnerID != currentOwnerID {
+		return nil, domain.NewError(domain.ErrForbidden, "FORBIDDEN", "only guild owner can transfer ownership")
+	}
+	target, ok := r.members[guildID][targetUserID]
+	if !ok {
+		return nil, domain.NewError(domain.ErrNotFound, "MEMBER_NOT_FOUND", "member not found")
+	}
+	owner, ok := r.members[guildID][currentOwnerID]
+	if !ok {
+		return nil, domain.NewError(domain.ErrNotFound, "MEMBER_NOT_FOUND", "owner member not found")
+	}
+	g.OwnerID = targetUserID
+	r.guilds[guildID] = g
+	owner.Role = domain.RoleAdmin
+	r.members[guildID][currentOwnerID] = owner
+	target.Role = domain.RoleOwner
+	if u, err := r.users.GetByID(ctx, targetUserID); err == nil {
+		target.User = *u
+	}
+	r.members[guildID][targetUserID] = target
+	cp := target
+	return &cp, nil
+}
+
 func (r *memoryGuildRepo) RemoveMember(_ context.Context, guildID, userID uuid.UUID) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -415,13 +462,15 @@ type memoryMessageRepo struct {
 	messages  map[uuid.UUID]domain.Message
 	reactions map[uuid.UUID]map[string]map[uuid.UUID]struct{}
 	users     *memoryUserRepo
+	guilds    *memoryGuildRepo
 }
 
-func newMemoryMessageRepo(users *memoryUserRepo) *memoryMessageRepo {
+func newMemoryMessageRepo(users *memoryUserRepo, guilds *memoryGuildRepo) *memoryMessageRepo {
 	return &memoryMessageRepo{
 		messages:  make(map[uuid.UUID]domain.Message),
 		reactions: make(map[uuid.UUID]map[string]map[uuid.UUID]struct{}),
 		users:     users,
+		guilds:    guilds,
 	}
 }
 
@@ -473,6 +522,49 @@ func (r *memoryMessageRepo) ListByChannel(_ context.Context, channelID uuid.UUID
 	})
 	if len(out) > limit {
 		out = out[:limit]
+	}
+	return out, nil
+}
+
+func (r *memoryMessageRepo) SearchByGuild(_ context.Context, params domain.SearchMessagesParams) ([]domain.MessageSearchResult, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	r.guilds.mu.RLock()
+	defer r.guilds.mu.RUnlock()
+
+	terms := strings.Fields(strings.ToLower(params.Query))
+	out := make([]domain.MessageSearchResult, 0)
+	for _, m := range r.messages {
+		if m.DeletedAt != nil {
+			continue
+		}
+		ch, ok := r.guilds.channels[m.ChannelID]
+		if !ok || ch.GuildID != params.GuildID {
+			continue
+		}
+		if params.ChannelID != nil && m.ChannelID != *params.ChannelID {
+			continue
+		}
+		lowerContent := strings.ToLower(m.Content)
+		matched := len(terms) > 0
+		for _, term := range terms {
+			if !strings.Contains(lowerContent, term) {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			out = append(out, domain.MessageSearchResult{
+				Message:     m,
+				ChannelName: ch.Name,
+			})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return bytes.Compare(out[i].Message.ID[:], out[j].Message.ID[:]) > 0
+	})
+	if len(out) > params.Limit {
+		out = out[:params.Limit]
 	}
 	return out, nil
 }
@@ -602,7 +694,7 @@ func newTestRouterWithCleanup(t *testing.T, pgErr, redisErr error) (*gin.Engine,
 	userRepo := newMemoryUserRepo()
 	guildRepo := newMemoryGuildRepo(userRepo)
 	channelRepo := newMemoryChannelRepo(guildRepo)
-	messageRepo := newMemoryMessageRepo(userRepo)
+	messageRepo := newMemoryMessageRepo(userRepo, guildRepo)
 	inviteRepo := newMemoryInviteRepo(guildRepo)
 	rateLimiter := newMemoryRateLimiter()
 	ticketStore := newMemoryTicketStore()
@@ -1100,4 +1192,66 @@ func TestRouter_WebSocketTicketAndUpgrade(t *testing.T) {
 	// Invalid ticket at GET /ws -> 401
 	rec = doJSONRequest(t, r, http.MethodGet, "/ws?ticket=does-not-exist", nil, nil)
 	assert.Equal(t, http.StatusUnauthorized, rec.Code)
+}
+
+func TestRouter_RoleManagementAndSearchRoutes(t *testing.T) {
+	r, _ := newTestRouter(nil, nil)
+
+	reg := func(username string) dto.AuthResponse {
+		rec := doJSONRequest(t, r, http.MethodPost, "/api/v1/auth/register", dto.RegisterRequest{
+			Username:    username,
+			Email:       username + "@example.com",
+			DisplayName: username,
+			Password:    "Password123!",
+		}, nil)
+		require.Equal(t, http.StatusCreated, rec.Code)
+		var out dto.AuthResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+		return out
+	}
+
+	ownerAuth := reg("r_owner")
+	memberAuth := reg("r_member")
+	ownerHdr := map[string]string{"Authorization": "Bearer " + ownerAuth.AccessToken}
+	memberHdr := map[string]string{"Authorization": "Bearer " + memberAuth.AccessToken}
+
+	rec := doJSONRequest(t, r, http.MethodPost, "/api/v1/guilds", dto.CreateGuildRequest{Name: "Governance Router Guild"}, ownerHdr)
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var guild dto.GuildResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &guild))
+
+	rec = doJSONRequest(t, r, http.MethodPost, "/api/v1/guilds/"+guild.ID.String()+"/invites", nil, ownerHdr)
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var inv dto.InviteResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &inv))
+	require.Equal(t, http.StatusOK, doJSONRequest(t, r, http.MethodPost, "/api/v1/invites/"+inv.Code+"/accept", nil, memberHdr).Code)
+
+	rec = doJSONRequest(t, r, http.MethodGet, "/api/v1/guilds/"+guild.ID.String()+"/channels", nil, ownerHdr)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var channels []dto.ChannelResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &channels))
+	chID := channels[0].ID
+
+	// Invalid userId / query / limit -> 400
+	assert.Equal(t, http.StatusBadRequest, doJSONRequest(t, r, http.MethodPatch, "/api/v1/guilds/"+guild.ID.String()+"/members/bad-uuid/role", dto.UpdateMemberRoleRequest{Role: "admin"}, ownerHdr).Code)
+	assert.Equal(t, http.StatusBadRequest, doJSONRequest(t, r, http.MethodGet, "/api/v1/guilds/"+guild.ID.String()+"/messages/search?q=", nil, ownerHdr).Code)
+	assert.Equal(t, http.StatusBadRequest, doJSONRequest(t, r, http.MethodGet, "/api/v1/guilds/"+guild.ID.String()+"/messages/search?q=hi&limit=99", nil, ownerHdr).Code)
+
+	// Member promotes attempt -> 403; owner promotes -> 200
+	assert.Equal(t, http.StatusForbidden, doJSONRequest(t, r, http.MethodPatch, "/api/v1/guilds/"+guild.ID.String()+"/members/"+ownerAuth.User.ID.String()+"/role", dto.UpdateMemberRoleRequest{Role: "member"}, memberHdr).Code)
+	rec = doJSONRequest(t, r, http.MethodPatch, "/api/v1/guilds/"+guild.ID.String()+"/members/"+memberAuth.User.ID.String()+"/role", dto.UpdateMemberRoleRequest{Role: "admin"}, ownerHdr)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var updatedMember dto.GuildMemberResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &updatedMember))
+	assert.Equal(t, "admin", updatedMember.Role)
+
+	// Post & search
+	require.Equal(t, http.StatusCreated, doJSONRequest(t, r, http.MethodPost, "/api/v1/channels/"+chID.String()+"/messages", dto.SendMessageRequest{Content: "Governance policy search target"}, ownerHdr).Code)
+	rec = doJSONRequest(t, r, http.MethodGet, "/api/v1/guilds/"+guild.ID.String()+"/messages/search?q=policy", nil, memberHdr)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var searchResults []dto.MessageSearchResultResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &searchResults))
+	require.Len(t, searchResults, 1)
+	assert.Equal(t, "general", searchResults[0].ChannelName)
+	assert.Equal(t, "Governance policy search target", searchResults[0].Content)
 }

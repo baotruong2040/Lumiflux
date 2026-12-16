@@ -125,6 +125,12 @@ type guildMemberAddEventData struct {
 	JoinedAt time.Time       `json:"joinedAt"`
 }
 
+type guildMemberUpdateEventData struct {
+	GuildID uuid.UUID `json:"guildId"`
+	UserID  uuid.UUID `json:"userId"`
+	Role    string    `json:"role"`
+}
+
 type guildMemberRemoveEventData struct {
 	GuildID uuid.UUID       `json:"guildId"`
 	User    eventPublicUser `json:"user"`
@@ -254,6 +260,15 @@ func (p *EventPublisher) PublishGuildMemberAdd(ctx context.Context, guildID uuid
 		Role:     string(member.Role),
 		Nickname: member.Nickname,
 		JoinedAt: member.JoinedAt,
+	})
+}
+
+// PublishGuildMemberUpdate broadcasts GUILD_MEMBER_UPDATE on guild:{guildID}.
+func (p *EventPublisher) PublishGuildMemberUpdate(ctx context.Context, guildID, userID uuid.UUID, role domain.Role) {
+	p.publish(ctx, guildID, "GUILD_MEMBER_UPDATE", guildMemberUpdateEventData{
+		GuildID: guildID,
+		UserID:  userID,
+		Role:    string(role),
 	})
 }
 

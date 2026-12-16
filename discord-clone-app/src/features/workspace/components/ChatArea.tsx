@@ -19,6 +19,7 @@ import {
   PanelLeftIcon,
   PlusIcon,
   RefreshIcon,
+  SearchIcon,
   UserPlusIcon,
   UsersIcon,
 } from './Icons'
@@ -53,8 +54,13 @@ export interface ChatAreaProps {
   onOpenCreateServer: () => void
   onOpenJoinServer: () => void
   onOpenInvite: () => void
+  onOpenSearch: () => void
   onOpenCreateChannel: () => void
   onOpenEditChannel: (channel: Channel) => void
+  highlightMessageId?: string | null
+  onUpdateMemberRole?: (member: GuildMember, targetRole: GuildRole) => void
+  updatingRoleUserId?: string | null
+  roleUpdateError?: string | null
 }
 
 const ROLE_LABELS: Record<GuildRole, string> = {
@@ -91,10 +97,16 @@ export function ChatArea({
   onOpenCreateServer,
   onOpenJoinServer,
   onOpenInvite,
+  onOpenSearch,
   onOpenCreateChannel,
   onOpenEditChannel,
+  highlightMessageId,
+  onUpdateMemberRole,
+  updatingRoleUserId,
+  roleUpdateError,
 }: ChatAreaProps) {
   const canManageChannels = role === 'owner' || role === 'admin'
+  const isOwner = role === 'owner'
   const activeChannelId = activeChannel?.id ?? null
   const [replyState, setReplyState] = useState<{
     channelId: string
@@ -114,37 +126,83 @@ export function ChatArea({
   const offlineMembers = members.filter((m) => !m.online)
 
   function renderMemberItem(member: GuildMember) {
+    const canEditTargetRole =
+      isOwner &&
+      Boolean(onUpdateMemberRole) &&
+      Boolean(currentUser) &&
+      member.userId !== currentUser?.id
+    const isPendingRole = updatingRoleUserId === member.userId
+    const memberLabel = member.nickname || member.user.displayName
+
     return (
       <li
         key={member.userId}
-        className={`ws-member-item ${member.online ? '' : 'ws-member-item-offline'}`}
+        className={`ws-member-item-stack ${member.online ? '' : 'ws-member-item-offline'}`}
       >
-        <div className="ws-member-avatar">
-          {member.user.avatarUrl ? (
-            <img
-              src={member.user.avatarUrl}
-              alt={member.user.displayName}
-              width={34}
-              height={34}
-              className="ws-user-avatar-img"
+        <div className="ws-member-row">
+          <div className="ws-member-avatar">
+            {member.user.avatarUrl ? (
+              <img
+                src={member.user.avatarUrl}
+                alt={member.user.displayName}
+                width={34}
+                height={34}
+                className="ws-user-avatar-img"
+              />
+            ) : (
+              <span>{getInitials(member.user.displayName || member.user.username)}</span>
+            )}
+            <span
+              className={`ws-presence-dot ${
+                member.online ? 'ws-presence-online' : 'ws-presence-offline'
+              }`}
+              title={member.online ? 'Đang trực tuyến' : 'Ngoại tuyến'}
             />
-          ) : (
-            <span>{getInitials(member.user.displayName || member.user.username)}</span>
-          )}
-          <span
-            className={`ws-presence-dot ${
-              member.online ? 'ws-presence-online' : 'ws-presence-offline'
-            }`}
-            title={member.online ? 'Đang trực tuyến' : 'Ngoại tuyến'}
-          />
+          </div>
+          <div className="ws-member-info">
+            <span className="ws-member-name">{memberLabel}</span>
+            <span className="ws-member-username">@{member.user.username}</span>
+          </div>
+          <span className={`ws-role-badge ws-role-${member.role}`}>
+            {ROLE_LABELS[member.role]}
+          </span>
         </div>
-        <div className="ws-member-info">
-          <span className="ws-member-name">{member.nickname || member.user.displayName}</span>
-          <span className="ws-member-username">@{member.user.username}</span>
-        </div>
-        <span className={`ws-role-badge ws-role-${member.role}`}>
-          {ROLE_LABELS[member.role]}
-        </span>
+
+        {canEditTargetRole && (
+          <div className="ws-member-actions">
+            {member.role === 'member' ? (
+              <button
+                type="button"
+                className="ws-member-role-btn"
+                disabled={Boolean(updatingRoleUserId)}
+                onClick={() => onUpdateMemberRole?.(member, 'admin')}
+                aria-label={`Thăng ${memberLabel} lên Admin`}
+              >
+                {isPendingRole ? 'Đang lưu...' : 'Thăng Admin'}
+              </button>
+            ) : member.role === 'admin' ? (
+              <button
+                type="button"
+                className="ws-member-role-btn"
+                disabled={Boolean(updatingRoleUserId)}
+                onClick={() => onUpdateMemberRole?.(member, 'member')}
+                aria-label={`Hạ ${memberLabel} xuống Member`}
+              >
+                {isPendingRole ? 'Đang lưu...' : 'Hạ Member'}
+              </button>
+            ) : null}
+
+            <button
+              type="button"
+              className="ws-member-role-btn ws-member-role-btn-danger"
+              disabled={Boolean(updatingRoleUserId)}
+              onClick={() => onUpdateMemberRole?.(member, 'owner')}
+              aria-label={`Chuyển quyền Owner cho ${memberLabel}`}
+            >
+              Chuyển Owner
+            </button>
+          </div>
+        )}
       </li>
     )
   }
@@ -182,6 +240,11 @@ export function ChatArea({
 
     return (
       <div className="ws-member-groups">
+        {roleUpdateError && (
+          <p className="ws-member-role-error" role="alert">
+            {roleUpdateError}
+          </p>
+        )}
         {onlineMembers.length > 0 && (
           <section aria-label="Thành viên đang trực tuyến">
             <h3 className="ws-member-group-heading">
@@ -334,6 +397,17 @@ export function ChatArea({
           <button
             type="button"
             className="ws-header-btn"
+            onClick={onOpenSearch}
+            title="Tìm kiếm tin nhắn (Ctrl+K)"
+            aria-label="Tìm kiếm tin nhắn"
+          >
+            <SearchIcon />
+            <span className="ws-header-btn-label">Tìm kiếm</span>
+          </button>
+
+          <button
+            type="button"
+            className="ws-header-btn"
             onClick={onOpenInvite}
             title="Tạo mã mời"
             aria-label="Mời bạn bè"
@@ -408,6 +482,7 @@ export function ChatArea({
                 isDeleting={chat.isDeleting}
                 onOpenEditChannel={onOpenEditChannel}
                 onFocusComposer={() => composerInputRef.current?.focus()}
+                highlightMessageId={highlightMessageId}
               />
 
               <div className="chat-typing-slot" aria-live="polite">

@@ -140,6 +140,23 @@ export function applyGatewayEventToCache(
       return
     }
 
+    case 'GUILD_MEMBER_UPDATE': {
+      const { guildId, userId, role } = event.d
+      const roleRank = { owner: 0, admin: 1, member: 2 } as const
+      queryClient.setQueryData<GuildMember[]>(['members', guildId], (old) => {
+        if (!old) return old
+        return old
+          .map((m) => (m.userId === userId ? { ...m, role } : m))
+          .sort((a, b) => roleRank[a.role] - roleRank[b.role] || a.joinedAt.localeCompare(b.joinedAt))
+      })
+      if (role === 'owner') {
+        queryClient.setQueryData<Guild[]>(['guilds'], (old) =>
+          old ? old.map((g) => (g.id === guildId ? { ...g, ownerId: userId } : g)) : old,
+        )
+      }
+      return
+    }
+
     case 'GUILD_MEMBER_REMOVE': {
       const { guildId, user } = event.d
       queryClient.setQueryData<GuildMember[]>(['members', guildId], (old) =>

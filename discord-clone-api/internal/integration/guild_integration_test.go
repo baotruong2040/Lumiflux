@@ -255,4 +255,52 @@ func TestIntegration_TC_GLD_04_InviteExpiredAndExhausted(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, rec.Code)
 }
 
+func TestIntegration_RoleManagementAndOwnershipTransfer(t *testing.T) {
+	env := setupIntegrationEnv(t)
+	owner := env.registerUser(t, "role_owner")
+	member := env.registerUser(t, "role_member")
+	ownerHdr := map[string]string{"Authorization": "Bearer " + owner.AccessToken}
+	memberHdr := map[string]string{"Authorization": "Bearer " + member.AccessToken}
+
+	rec := env.do(t, http.MethodPost, "/api/v1/guilds", dto.CreateGuildRequest{Name: "Governance Guild"}, ownerHdr, "")
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var guild dto.GuildResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &guild))
+	env.trackGuild(guild.ID)
+
+	rec = env.do(t, http.MethodPost, "/api/v1/guilds/"+guild.ID.String()+"/invites", nil, ownerHdr, "")
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var inv dto.InviteResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &inv))
+	require.Equal(t, http.StatusOK, env.do(t, http.MethodPost, "/api/v1/invites/"+inv.Code+"/accept", nil, memberHdr, "").Code)
+
+	// Non-owner cannot change roles -> 403
+	rec = env.do(t, http.MethodPatch, "/api/v1/guilds/"+guild.ID.String()+"/members/"+owner.User.ID.String()+"/role", dto.UpdateMemberRoleRequest{Role: "member"}, memberHdr, "")
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+
+	// Owner promotes member -> admin (can now create channels)
+	rec = env.do(t, http.MethodPatch, "/api/v1/guilds/"+guild.ID.String()+"/members/"+member.User.ID.String()+"/role", dto.UpdateMemberRoleRequest{Role: "admin"}, ownerHdr, "")
+	require.Equal(t, http.StatusOK, rec.Code)
+	var updated dto.GuildMemberResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &updated))
+	assert.Equal(t, "admin", updated.Role)
+
+	assert.Equal(t, http.StatusCreated, env.do(t, http.MethodPost, "/api/v1/guilds/"+guild.ID.String()+"/channels", dto.CreateChannelRequest{Name: "admin-ops"}, memberHdr, "").Code)
+
+	// Owner transfers ownership -> member becomes owner, previous owner becomes admin and can leave
+	rec = env.do(t, http.MethodPatch, "/api/v1/guilds/"+guild.ID.String()+"/members/"+member.User.ID.String()+"/role", dto.UpdateMemberRoleRequest{Role: "owner"}, ownerHdr, "")
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &updated))
+	assert.Equal(t, "owner", updated.Role)
+
+	rec = env.do(t, http.MethodGet, "/api/v1/guilds/"+guild.ID.String(), nil, memberHdr, "")
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &guild))
+	assert.Equal(t, member.User.ID, guild.OwnerID)
+
+	// Old owner (now admin) is rejected trying to modify new owner
+	rec = env.do(t, http.MethodPatch, "/api/v1/guilds/"+guild.ID.String()+"/members/"+member.User.ID.String()+"/role", dto.UpdateMemberRoleRequest{Role: "member"}, ownerHdr, "")
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+}
+
 var _ = uuid.Nil

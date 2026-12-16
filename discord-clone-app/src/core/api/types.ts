@@ -153,6 +153,20 @@ export interface UpdateMessageRequest {
   content: string
 }
 
+export interface UpdateMemberRoleRequest {
+  role: GuildRole
+}
+
+export interface MessageSearchResult extends Message {
+  channelName: string
+}
+
+export interface SearchGuildMessagesParams {
+  q: string
+  channelId?: string
+  limit?: number
+}
+
 export interface WSTicketResponse {
   ticket: string
 }

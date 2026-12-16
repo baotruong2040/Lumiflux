@@ -28,6 +28,7 @@ func (NoopChannelEventPublisher) PublishChannelDelete(_ context.Context, _ uuid.
 // GuildEventPublisher emits realtime guild membership and deletion events (ADR-003, ADR-007).
 type GuildEventPublisher interface {
 	PublishGuildMemberAdd(ctx context.Context, guildID uuid.UUID, member GuildMember)
+	PublishGuildMemberUpdate(ctx context.Context, guildID, userID uuid.UUID, role Role)
 	PublishGuildMemberRemove(ctx context.Context, guildID uuid.UUID, user User)
 	PublishGuildDelete(ctx context.Context, guildID uuid.UUID)
 }
@@ -38,6 +39,9 @@ type NoopGuildEventPublisher struct{}
 // PublishGuildMemberAdd is a no-op placeholder.
 func (NoopGuildEventPublisher) PublishGuildMemberAdd(_ context.Context, _ uuid.UUID, _ GuildMember) {
 }
+
+// PublishGuildMemberUpdate is a no-op placeholder.
+func (NoopGuildEventPublisher) PublishGuildMemberUpdate(_ context.Context, _, _ uuid.UUID, _ Role) {}
 
 // PublishGuildMemberRemove is a no-op placeholder.
 func (NoopGuildEventPublisher) PublishGuildMemberRemove(_ context.Context, _ uuid.UUID, _ User) {}

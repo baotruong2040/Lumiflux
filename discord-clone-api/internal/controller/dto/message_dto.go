@@ -108,3 +108,21 @@ func ToMessageResponses(messages []domain.Message) []MessageResponse {
 	}
 	return out
 }
+
+// MessageSearchResultResponse embeds MessageResponse alongside its source channel name.
+type MessageSearchResultResponse struct {
+	ChannelName string `json:"channelName"`
+	MessageResponse
+}
+
+// ToMessageSearchResultResponses converts a slice of domain search results into DTO responses.
+func ToMessageSearchResultResponses(results []domain.MessageSearchResult) []MessageSearchResultResponse {
+	out := make([]MessageSearchResultResponse, 0, len(results))
+	for _, r := range results {
+		out = append(out, MessageSearchResultResponse{
+			ChannelName:     r.ChannelName,
+			MessageResponse: ToMessageResponse(r.Message),
+		})
+	}
+	return out
+}

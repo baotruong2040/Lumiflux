@@ -2,6 +2,8 @@ import { httpClient } from './httpClient'
 import type {
   ListMessagesParams,
   Message,
+  MessageSearchResult,
+  SearchGuildMessagesParams,
   SendMessageRequest,
   UpdateMessageRequest,
 } from './types'
@@ -20,6 +22,23 @@ export const messageApi = {
       ? `/api/v1/channels/${channelId}/messages?${qs}`
       : `/api/v1/channels/${channelId}/messages`
     return httpClient.get<Message[]>(path)
+  },
+
+  searchGuildMessages(
+    guildId: string,
+    params: SearchGuildMessagesParams,
+  ): Promise<MessageSearchResult[]> {
+    const query = new URLSearchParams()
+    query.set('q', params.q)
+    if (params.channelId) {
+      query.set('channelId', params.channelId)
+    }
+    if (params.limit !== undefined) {
+      query.set('limit', String(params.limit))
+    }
+    return httpClient.get<MessageSearchResult[]>(
+      `/api/v1/guilds/${guildId}/messages/search?${query.toString()}`,
+    )
   },
 
   sendMessage(channelId: string, payload: SendMessageRequest): Promise<Message> {

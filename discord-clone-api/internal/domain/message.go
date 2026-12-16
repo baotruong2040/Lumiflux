@@ -48,6 +48,20 @@ type Message struct {
 	CreatedAt time.Time
 }
 
+// SearchMessagesParams defines full-text search filters within a guild.
+type SearchMessagesParams struct {
+	GuildID   uuid.UUID
+	ChannelID *uuid.UUID
+	Query     string
+	Limit     int
+}
+
+// MessageSearchResult pairs a matched message with its source channel name.
+type MessageSearchResult struct {
+	Message     Message
+	ChannelName string
+}
+
 // MessageEventPublisher emits realtime message lifecycle events (ADR-003).
 type MessageEventPublisher interface {
 	PublishMessageCreate(ctx context.Context, guildID uuid.UUID, msg Message)

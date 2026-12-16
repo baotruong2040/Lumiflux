@@ -16,6 +16,7 @@ import (
 // MessageUseCase defines service operations required by MessageController.
 type MessageUseCase interface {
 	ListMessages(ctx context.Context, userID, channelID uuid.UUID, input service.ListMessagesInput) ([]domain.Message, error)
+	SearchGuildMessages(ctx context.Context, userID, guildID uuid.UUID, channelID *uuid.UUID, query string, limit int) ([]domain.MessageSearchResult, error)
 	SendMessage(ctx context.Context, userID, channelID uuid.UUID, input service.SendMessageInput) (*domain.Message, error)
 	UpdateMessage(ctx context.Context, userID, channelID, messageID uuid.UUID, input service.UpdateMessageInput) (*domain.Message, error)
 	DeleteMessage(ctx context.Context, userID, channelID, messageID uuid.UUID) error
@@ -74,6 +75,56 @@ func (ctrl *MessageController) List(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, dto.ToMessageResponses(messages))
+}
+
+// Search handles GET /api/v1/guilds/:guildId/messages/search.
+func (ctrl *MessageController) Search(c *gin.Context) {
+	userID, ok := ctrl.extractUserID(c)
+	if !ok {
+		WriteErrorStatus(c, http.StatusUnauthorized, "UNAUTHORIZED", "authentication required")
+		return
+	}
+
+	guildID, err := uuid.Parse(c.Param("guildId"))
+	if err != nil {
+		WriteErrorStatus(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid guildId parameter")
+		return
+	}
+
+	var channelID *uuid.UUID
+	if rawChannelID := strings.TrimSpace(c.Query("channelId")); rawChannelID != "" {
+		parsed, parseErr := uuid.Parse(rawChannelID)
+		if parseErr != nil {
+			WriteErrorStatus(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid channelId parameter")
+			return
+		}
+		channelID = &parsed
+	}
+
+	limit := 25
+	if limitRaw := strings.TrimSpace(c.Query("limit")); limitRaw != "" {
+		parsedLimit, convErr := strconv.Atoi(limitRaw)
+		if convErr != nil || parsedLimit < 1 || parsedLimit > 50 {
+			WriteErrorStatus(c, http.StatusBadRequest, "VALIDATION_ERROR", "limit must be an integer between 1 and 50")
+			return
+		}
+		limit = parsedLimit
+	}
+
+	results, err := ctrl.messages.SearchGuildMessages(
+		c.Request.Context(),
+		userID,
+		guildID,
+		channelID,
+		c.Query("q"),
+		limit,
+	)
+	if err != nil {
+		WriteError(c, err)
+		return
+	}
+
+	c.JSON(http.StatusOK, dto.ToMessageSearchResultResponses(results))
 }
 
 // Send handles POST /api/v1/channels/:channelId/messages.

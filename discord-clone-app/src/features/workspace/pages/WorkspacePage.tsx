@@ -2,9 +2,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { channelApi, guildApi } from '../../../core/api'
-import type { Channel, GuildRole } from '../../../core/api'
+import type { Channel, GuildMember, GuildRole } from '../../../core/api'
 import { gatewayClient } from '../../../core/gateway'
 import { useAuthStore } from '../../auth/store/authStore'
+import { SearchMessagesModal } from '../../chat/components/SearchMessagesModal'
 import { useGatewayConnection } from '../../realtime/useGatewayConnection'
 import { ChannelSidebar } from '../components/ChannelSidebar'
 import { ChatArea } from '../components/ChatArea'
@@ -19,12 +20,14 @@ import {
   JoinServerModal,
 } from '../components/WorkspaceModals'
 import { useWorkspaceStore } from '../store/workspaceStore'
+import { formatWorkspaceError } from '../utils/workspaceHelpers'
 import './WorkspaceLayout.css'
 
 type ConfirmState =
   | { kind: 'delete-channel'; channel: Channel }
   | { kind: 'leave-guild'; guildId: string; guildName: string }
   | { kind: 'delete-guild'; guildId: string; guildName: string }
+  | { kind: 'transfer-ownership'; guildId: string; guildName: string; member: GuildMember }
   | null
 
 type ChannelModalState =
@@ -72,12 +75,19 @@ export function WorkspacePage() {
   const membersTriggerRef = useRef<HTMLButtonElement | null>(null)
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null)
   const navDrawerRef = useRef<HTMLDivElement | null>(null)
+  const highlightTimerRef = useRef<number | null>(null)
 
   const [createServerOpen, setCreateServerOpen] = useState(false)
   const [editServerOpen, setEditServerOpen] = useState(false)
   const [joinServerOpen, setJoinServerOpen] = useState(false)
   const [inviteOpen, setInviteOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [highlightState, setHighlightState] = useState<{
+    channelId: string
+    messageId: string
+  } | null>(null)
+  const [roleUpdateError, setRoleUpdateError] = useState<string | null>(null)
   const [channelModal, setChannelModal] = useState<ChannelModalState>(null)
   const [confirmState, setConfirmState] = useState<ConfirmState>(null)
 
@@ -177,6 +187,26 @@ export function WorkspacePage() {
 
   const channels = useMemo(() => channelsQuery.data ?? [], [channelsQuery.data])
   const members = useMemo(() => membersQuery.data ?? [], [membersQuery.data])
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current)
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!activeGuildId) return
+    function handleKeyDown(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setSearchOpen((prev) => !prev)
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [activeGuildId])
 
   const activeChannel = useMemo(() => {
     if (channels.length === 0) return null
@@ -340,6 +370,68 @@ export function WorkspacePage() {
       navigate(nextGuild ? `/app/guilds/${nextGuild.id}` : '/app', { replace: true })
     },
   })
+
+  const [updatingRoleUserId, setUpdatingRoleUserId] = useState<string | null>(null)
+
+  const updateMemberRoleMutation = useMutation({
+    mutationFn: ({
+      guildId,
+      userId,
+      role,
+    }: {
+      guildId: string
+      userId: string
+      role: GuildRole
+    }) => guildApi.updateMemberRole(guildId, userId, { role }),
+    onSuccess: async (_, vars) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['members', vars.guildId] }),
+        queryClient.invalidateQueries({ queryKey: ['guilds'] }),
+      ])
+    },
+  })
+
+  async function handleRequestMemberRole(member: GuildMember, targetRole: GuildRole) {
+    if (!activeGuild) return
+    setRoleUpdateError(null)
+
+    if (targetRole === 'owner') {
+      setConfirmState({
+        kind: 'transfer-ownership',
+        guildId: activeGuild.id,
+        guildName: activeGuild.name,
+        member,
+      })
+      return
+    }
+
+    setUpdatingRoleUserId(member.userId)
+    try {
+      await updateMemberRoleMutation.mutateAsync({
+        guildId: activeGuild.id,
+        userId: member.userId,
+        role: targetRole,
+      })
+    } catch (err) {
+      setRoleUpdateError(formatWorkspaceError(err))
+    } finally {
+      setUpdatingRoleUserId((prev) => (prev === member.userId ? null : prev))
+    }
+  }
+
+  function handleSelectSearchResult(channelId: string, messageId: string) {
+    if (!activeGuildId) return
+    setHighlightState({ channelId, messageId })
+    if (highlightTimerRef.current !== null) {
+      window.clearTimeout(highlightTimerRef.current)
+    }
+    highlightTimerRef.current = window.setTimeout(() => {
+      setHighlightState(null)
+    }, 2800)
+    if (activeChannelId !== channelId) {
+      navigate(`/app/guilds/${activeGuildId}/channels/${channelId}`)
+    }
+  }
 
   async function handleLogout() {
     gatewayClient.disconnect()
@@ -510,8 +602,19 @@ export function WorkspacePage() {
           onOpenCreateServer={() => setCreateServerOpen(true)}
           onOpenJoinServer={() => setJoinServerOpen(true)}
           onOpenInvite={() => setInviteOpen(true)}
+          onOpenSearch={() => setSearchOpen(true)}
           onOpenCreateChannel={() => setChannelModal({ mode: 'create', channel: null })}
           onOpenEditChannel={(channel) => setChannelModal({ mode: 'edit', channel })}
+          highlightMessageId={
+            highlightState && activeChannelId && highlightState.channelId === activeChannelId
+              ? highlightState.messageId
+              : null
+          }
+          onUpdateMemberRole={(member, targetRole) => {
+            void handleRequestMemberRole(member, targetRole)
+          }}
+          updatingRoleUserId={updatingRoleUserId}
+          roleUpdateError={roleUpdateError}
         />
 
         <CreateServerModal
@@ -575,7 +678,9 @@ export function WorkspacePage() {
                 ? `Rời khỏi ${confirmState.guildName}`
                 : confirmState?.kind === 'delete-guild'
                   ? `Xóa server ${confirmState.guildName}`
-                  : ''
+                  : confirmState?.kind === 'transfer-ownership'
+                    ? `Chuyển quyền Owner cho ${confirmState.member.user.displayName}`
+                    : ''
           }
           description={
             confirmState?.kind === 'delete-channel'
@@ -584,15 +689,22 @@ export function WorkspacePage() {
                 ? `Bạn sẽ rời khỏi server "${confirmState.guildName}" và cần mã mời mới nếu muốn tham gia lại.`
                 : confirmState?.kind === 'delete-guild'
                   ? `Bạn có chắc muốn xóa vĩnh viễn server "${confirmState.guildName}"? Mọi kênh và thành viên đều bị xóa.`
-                  : ''
+                  : confirmState?.kind === 'transfer-ownership'
+                    ? `Bạn sẽ chuyển toàn bộ quyền sở hữu server "${confirmState.guildName}" cho @${confirmState.member.user.username} và chuyển xuống vai trò Admin.`
+                    : ''
           }
           confirmLabel={
-            confirmState?.kind === 'leave-guild' ? 'Rời server' : 'Xác nhận xóa'
+            confirmState?.kind === 'leave-guild'
+              ? 'Rời server'
+              : confirmState?.kind === 'transfer-ownership'
+                ? 'Chuyển quyền Owner'
+                : 'Xác nhận xóa'
           }
           isPending={
             deleteChannelMutation.isPending ||
             leaveGuildMutation.isPending ||
-            deleteGuildMutation.isPending
+            deleteGuildMutation.isPending ||
+            updateMemberRoleMutation.isPending
           }
           onClose={() => setConfirmState(null)}
           onConfirm={async () => {
@@ -603,9 +715,27 @@ export function WorkspacePage() {
               await leaveGuildMutation.mutateAsync(confirmState.guildId)
             } else if (confirmState.kind === 'delete-guild') {
               await deleteGuildMutation.mutateAsync(confirmState.guildId)
+            } else if (confirmState.kind === 'transfer-ownership') {
+              await updateMemberRoleMutation.mutateAsync({
+                guildId: confirmState.guildId,
+                userId: confirmState.member.userId,
+                role: 'owner',
+              })
             }
           }}
         />
+
+        {activeGuild && (
+          <SearchMessagesModal
+            key={activeGuild.id}
+            open={searchOpen}
+            guildId={activeGuild.id}
+            guildName={activeGuild.name}
+            channels={channels}
+            onClose={() => setSearchOpen(false)}
+            onSelectResult={handleSelectSearchResult}
+          />
+        )}
 
         <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       </div>

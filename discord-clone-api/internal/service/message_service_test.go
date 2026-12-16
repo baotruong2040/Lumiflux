@@ -21,6 +21,7 @@ type stubMessageRepo struct {
 	messages  map[uuid.UUID]domain.Message
 	reactions map[uuid.UUID]map[string]map[uuid.UUID]struct{}
 	users     map[uuid.UUID]domain.User
+	channels  map[uuid.UUID]domain.Channel
 }
 
 func newStubMessageRepo(users map[uuid.UUID]domain.User) *stubMessageRepo {
@@ -28,6 +29,7 @@ func newStubMessageRepo(users map[uuid.UUID]domain.User) *stubMessageRepo {
 		messages:  make(map[uuid.UUID]domain.Message),
 		reactions: make(map[uuid.UUID]map[string]map[uuid.UUID]struct{}),
 		users:     users,
+		channels:  make(map[uuid.UUID]domain.Channel),
 	}
 }
 
@@ -80,6 +82,47 @@ func (r *stubMessageRepo) ListByChannel(_ context.Context, channelID uuid.UUID, 
 	})
 	if len(out) > limit {
 		out = out[:limit]
+	}
+	return out, nil
+}
+
+func (r *stubMessageRepo) SearchByGuild(_ context.Context, params domain.SearchMessagesParams) ([]domain.MessageSearchResult, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	terms := strings.Fields(strings.ToLower(params.Query))
+	out := make([]domain.MessageSearchResult, 0)
+	for _, m := range r.messages {
+		if m.DeletedAt != nil {
+			continue
+		}
+		ch, ok := r.channels[m.ChannelID]
+		if !ok || ch.GuildID != params.GuildID {
+			continue
+		}
+		if params.ChannelID != nil && m.ChannelID != *params.ChannelID {
+			continue
+		}
+		lowerContent := strings.ToLower(m.Content)
+		matched := len(terms) > 0
+		for _, term := range terms {
+			if !strings.Contains(lowerContent, term) {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			out = append(out, domain.MessageSearchResult{
+				Message:     m,
+				ChannelName: ch.Name,
+			})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return bytes.Compare(out[i].Message.ID[:], out[j].Message.ID[:]) > 0
+	})
+	if len(out) > params.Limit {
+		out = out[:params.Limit]
 	}
 	return out, nil
 }
@@ -489,4 +532,69 @@ func TestMessageService_Reactions(t *testing.T) {
 	require.Len(t, listAfter[0].Reactions, 1)
 	assert.Equal(t, 1, listAfter[0].Reactions[0].Count)
 	assert.False(t, listAfter[0].Reactions[0].Me)
+}
+
+func TestMessageService_SearchGuildMessages(t *testing.T) {
+	ctx := context.Background()
+	guilds := newStubGuildRepo()
+	channels := newStubChannelRepo()
+	guildSvc := NewGuildService(guilds, nil, nil, nil)
+	channelSvc := NewChannelService(guilds, channels, nil)
+
+	ownerID, _ := idgen.NewUUIDv7()
+	outsiderID, _ := idgen.NewUUIDv7()
+	guilds.seedUser(ownerID, "search_owner")
+	guilds.seedUser(outsiderID, "search_outsider")
+
+	guild, err := guildSvc.CreateGuild(ctx, ownerID, CreateGuildInput{Name: "Search Service Guild"})
+	require.NoError(t, err)
+	var ch1ID uuid.UUID
+	for _, ch := range guilds.channels[guild.ID] {
+		channels.channels[ch.ID] = ch
+		ch1ID = ch.ID
+	}
+	ch2, err := channelSvc.CreateChannel(ctx, ownerID, guild.ID, CreateChannelInput{Name: "dev-chat"})
+	require.NoError(t, err)
+
+	otherGuild, err := guildSvc.CreateGuild(ctx, outsiderID, CreateGuildInput{Name: "Other Guild"})
+	require.NoError(t, err)
+	var otherChID uuid.UUID
+	for _, ch := range guilds.channels[otherGuild.ID] {
+		channels.channels[ch.ID] = ch
+		otherChID = ch.ID
+	}
+
+	msgRepo := newStubMessageRepo(guilds.users)
+	for id, ch := range channels.channels {
+		msgRepo.channels[id] = ch
+	}
+	svc := NewMessageService(guilds, channels, msgRepo, newStubRateLimiter(), nil, 30, 10*time.Second)
+
+	_, err = svc.SendMessage(ctx, ownerID, ch1ID, SendMessageInput{Content: "Lumiflux sprint planning"})
+	require.NoError(t, err)
+	m2, err := svc.SendMessage(ctx, ownerID, ch2.ID, SendMessageInput{Content: "Lumiflux search indexer"})
+	require.NoError(t, err)
+	_, err = svc.SendMessage(ctx, outsiderID, otherChID, SendMessageInput{Content: "Lumiflux outsider secret"})
+	require.NoError(t, err)
+
+	// Validation & access guards
+	_, err = svc.SearchGuildMessages(ctx, outsiderID, guild.ID, nil, "Lumiflux", 0)
+	assert.ErrorIs(t, err, domain.ErrForbidden)
+	_, err = svc.SearchGuildMessages(ctx, ownerID, guild.ID, nil, "   ", 0)
+	assert.ErrorIs(t, err, domain.ErrValidation)
+	_, err = svc.SearchGuildMessages(ctx, ownerID, guild.ID, &otherChID, "Lumiflux", 0)
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+
+	// Guild-wide search excludes other guilds
+	all, err := svc.SearchGuildMessages(ctx, ownerID, guild.ID, nil, "Lumiflux", 0)
+	require.NoError(t, err)
+	require.Len(t, all, 2)
+	assert.Equal(t, m2.ID, all[0].Message.ID)
+	assert.Equal(t, "dev-chat", all[0].ChannelName)
+
+	// Channel filter narrows to #dev-chat
+	filtered, err := svc.SearchGuildMessages(ctx, ownerID, guild.ID, &ch2.ID, "Lumiflux", 10)
+	require.NoError(t, err)
+	require.Len(t, filtered, 1)
+	assert.Equal(t, m2.ID, filtered[0].Message.ID)
 }

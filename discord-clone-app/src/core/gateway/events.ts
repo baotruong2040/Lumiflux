@@ -141,6 +141,15 @@ export const guildMemberAddFrameSchema = z.object({
   }),
 })
 
+export const guildMemberUpdateFrameSchema = z.object({
+  t: z.literal('GUILD_MEMBER_UPDATE'),
+  d: z.object({
+    guildId: z.string(),
+    userId: z.string(),
+    role: z.enum(['owner', 'admin', 'member']),
+  }),
+})
+
 export const guildMemberRemoveFrameSchema = z.object({
   t: z.literal('GUILD_MEMBER_REMOVE'),
   d: z.object({
@@ -188,6 +197,7 @@ export const gatewayEventSchema = z.discriminatedUnion('t', [
   channelUpdateFrameSchema,
   channelDeleteFrameSchema,
   guildMemberAddFrameSchema,
+  guildMemberUpdateFrameSchema,
   guildMemberRemoveFrameSchema,
   guildDeleteFrameSchema,
   presenceUpdateFrameSchema,
