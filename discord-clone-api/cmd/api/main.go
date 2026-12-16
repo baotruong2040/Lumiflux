@@ -56,6 +56,7 @@ func main() {
 	userRepo := postgres.NewUserRepository(pgPool)
 	guildRepo := postgres.NewGuildRepository(pgPool)
 	channelRepo := postgres.NewChannelRepository(pgPool)
+	dmRepo := postgres.NewDMRepository(pgPool)
 	messageRepo := postgres.NewMessageRepository(pgPool)
 	inviteRepo := postgres.NewInviteRepository(pgPool)
 	tokenStore := redisstore.NewTokenStore(redisClient)
@@ -86,6 +87,7 @@ func main() {
 	}
 
 	authSvc := service.NewAuthService(userRepo, tokenStore, pwHasher, jwtMgr, cfg.RefreshTokenTTL)
+	dmSvc := service.NewDMService(userRepo, dmRepo)
 	guildSvc := service.NewGuildService(guildRepo, presenceStore, hub, eventPublisher)
 	inviteSvc := service.NewInviteService(guildRepo, inviteRepo, hub, eventPublisher)
 	channelSvc := service.NewChannelService(guildRepo, channelRepo, eventPublisher)
@@ -97,7 +99,7 @@ func main() {
 		eventPublisher,
 		cfg.MessageRateLimit,
 		cfg.MessageRateWindow,
-	)
+	).WithDMRepository(dmRepo)
 	ticketSvc := service.NewTicketService(ticketStore, cfg.WSTicketTTL)
 	realtimeSvc := service.NewRealtimeService(
 		guildRepo,
@@ -108,7 +110,7 @@ func main() {
 		eventPublisher,
 		60*time.Second,
 		3*time.Second,
-	)
+	).WithDM(dmRepo, userRepo)
 	gateway.BindRealtimeHooks(hub, realtimeSvc, log)
 	wsHandler := gateway.NewHandler(hub, ticketSvc, guildRepo, cfg.CORSAllowedOrigins, log)
 
@@ -120,6 +122,7 @@ func main() {
 		HealthController:   controller.NewHealthController(pgHealth, redisHealth, log),
 		AuthController:     controller.NewAuthController(authSvc),
 		UserController:     controller.NewUserController(authSvc, middleware.GetUserID),
+		DMController:       controller.NewDMController(dmSvc, middleware.GetUserID),
 		GuildController:    controller.NewGuildController(guildSvc, middleware.GetUserID),
 		InviteController:   controller.NewInviteController(inviteSvc, middleware.GetUserID),
 		ChannelController:  controller.NewChannelController(channelSvc, middleware.GetUserID),

@@ -21,13 +21,13 @@ type UpdateChannelRequest struct {
 
 // ChannelResponse matches the Channel schema in api/openapi.yaml.
 type ChannelResponse struct {
-	ID        uuid.UUID `json:"id"`
-	GuildID   uuid.UUID `json:"guildId"`
-	Name      string    `json:"name"`
-	Type      int16     `json:"type"`
-	Topic     *string   `json:"topic"`
-	Position  int       `json:"position"`
-	CreatedAt time.Time `json:"createdAt"`
+	ID        uuid.UUID  `json:"id"`
+	GuildID   *uuid.UUID `json:"guildId"`
+	Name      string     `json:"name"`
+	Type      int16      `json:"type"`
+	Topic     *string    `json:"topic"`
+	Position  int        `json:"position"`
+	CreatedAt time.Time  `json:"createdAt"`
 }
 
 // ToChannelResponse converts a domain Channel into a ChannelResponse DTO.

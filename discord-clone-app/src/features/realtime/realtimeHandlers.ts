@@ -9,6 +9,8 @@ import {
   upsertIncomingMessage,
 } from '../chat/utils/messageHelpers'
 import type { MessagesInfiniteData } from '../chat/utils/messageHelpers'
+import { useDmStore } from '../dm/dmStore'
+import { useWorkspaceStore } from '../workspace/store/workspaceStore'
 import { useTypingStore } from './typingStore'
 
 function sortChannels(list: Channel[]): Channel[] {
@@ -19,6 +21,7 @@ export function applyGatewayEventToCache(
   queryClient: QueryClient,
   event: GatewayEvent,
   currentUserId: string | null,
+  activeChannelId?: string | null,
 ): void {
   switch (event.t) {
     case 'MESSAGE_CREATE': {
@@ -38,6 +41,19 @@ export function applyGatewayEventToCache(
         upsertIncomingMessage(old, msg),
       )
       useTypingStore.getState().clearUserTyping(event.d.channelId, event.d.author.id)
+      if (event.d.guildId === null) {
+        void queryClient.invalidateQueries({ queryKey: ['dms'] })
+        const currentChannelId =
+          activeChannelId !== undefined
+            ? activeChannelId
+            : useWorkspaceStore.getState().activeChannelId
+        if (
+          event.d.channelId !== currentChannelId &&
+          (!currentUserId || event.d.author.id !== currentUserId)
+        ) {
+          useDmStore.getState().incrementUnread(event.d.channelId)
+        }
+      }
       return
     }
 
@@ -213,4 +229,5 @@ export function handleGatewayResync(queryClient: QueryClient): void {
   void queryClient.invalidateQueries({ queryKey: ['channels'] })
   void queryClient.invalidateQueries({ queryKey: ['members'] })
   void queryClient.invalidateQueries({ queryKey: ['messages'] })
+  void queryClient.invalidateQueries({ queryKey: ['dms'] })
 }

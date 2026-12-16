@@ -97,7 +97,7 @@ func (r *stubMessageRepo) SearchByGuild(_ context.Context, params domain.SearchM
 			continue
 		}
 		ch, ok := r.channels[m.ChannelID]
-		if !ok || ch.GuildID != params.GuildID {
+		if !ok || ch.GuildID == nil || *ch.GuildID != params.GuildID {
 			continue
 		}
 		if params.ChannelID != nil && m.ChannelID != *params.ChannelID {
@@ -255,12 +255,18 @@ func (l *stubRateLimiter) Allow(_ context.Context, key string, limit int, window
 }
 
 type recordingMessagePublisher struct {
-	mu           sync.Mutex
-	created      []domain.Message
-	updated      []domain.Message
-	deleted      []uuid.UUID
-	reactionsAdd []string
-	reactionsDel []string
+	mu             sync.Mutex
+	created        []domain.Message
+	dmCreated      []domain.Message
+	dmRecipients   [][]uuid.UUID
+	updated        []domain.Message
+	dmUpdated      []domain.Message
+	deleted        []uuid.UUID
+	dmDeleted      []uuid.UUID
+	reactionsAdd   []string
+	dmReactionsAdd []string
+	reactionsDel   []string
+	dmReactionsDel []string
 }
 
 func (p *recordingMessagePublisher) PublishMessageCreate(_ context.Context, _ uuid.UUID, msg domain.Message) {
@@ -281,7 +287,7 @@ func (p *recordingMessagePublisher) PublishMessageDelete(_ context.Context, _, _
 	p.deleted = append(p.deleted, messageID)
 }
 
-func (p *recordingMessagePublisher) PublishMessageReactionAdd(_ context.Context, _, _, _ , _ uuid.UUID, emoji string) {
+func (p *recordingMessagePublisher) PublishMessageReactionAdd(_ context.Context, _, _, _, _ uuid.UUID, emoji string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.reactionsAdd = append(p.reactionsAdd, emoji)
@@ -291,6 +297,37 @@ func (p *recordingMessagePublisher) PublishMessageReactionRemove(_ context.Conte
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.reactionsDel = append(p.reactionsDel, emoji)
+}
+
+func (p *recordingMessagePublisher) PublishDMMessageCreate(_ context.Context, recipientUserIDs []uuid.UUID, msg domain.Message) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.dmCreated = append(p.dmCreated, msg)
+	p.dmRecipients = append(p.dmRecipients, append([]uuid.UUID(nil), recipientUserIDs...))
+}
+
+func (p *recordingMessagePublisher) PublishDMMessageUpdate(_ context.Context, _ []uuid.UUID, msg domain.Message) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.dmUpdated = append(p.dmUpdated, msg)
+}
+
+func (p *recordingMessagePublisher) PublishDMMessageDelete(_ context.Context, _ []uuid.UUID, _, messageID uuid.UUID) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.dmDeleted = append(p.dmDeleted, messageID)
+}
+
+func (p *recordingMessagePublisher) PublishDMMessageReactionAdd(_ context.Context, _ []uuid.UUID, _, _, _ uuid.UUID, emoji string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.dmReactionsAdd = append(p.dmReactionsAdd, emoji)
+}
+
+func (p *recordingMessagePublisher) PublishDMMessageReactionRemove(_ context.Context, _ []uuid.UUID, _, _, _ uuid.UUID, emoji string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.dmReactionsDel = append(p.dmReactionsDel, emoji)
 }
 
 func setupMessageTestEnv(t *testing.T) (

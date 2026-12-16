@@ -9,7 +9,7 @@ const publicUserSchema = z.object({
 
 const channelSchema = z.object({
   id: z.string(),
-  guildId: z.string(),
+  guildId: z.string().nullish().transform((v) => v ?? null),
   name: z.string(),
   type: z.number(),
   topic: z.string().nullish().transform((v) => v ?? null),
@@ -53,7 +53,7 @@ export const messageCreateFrameSchema = z.object({
   d: z.object({
     id: z.string(),
     channelId: z.string(),
-    guildId: z.string(),
+    guildId: z.string().nullish().transform((v) => v ?? null),
     author: publicUserSchema,
     content: z.string(),
     nonce: z.string().nullish().transform((v) => v ?? null),
@@ -69,7 +69,7 @@ export const messageUpdateFrameSchema = z.object({
   d: z.object({
     id: z.string(),
     channelId: z.string(),
-    guildId: z.string(),
+    guildId: z.string().nullish().transform((v) => v ?? null),
     content: z.string(),
     editedAt: z.string().nullish().transform((v) => v ?? null),
   }),
@@ -80,7 +80,7 @@ export const messageDeleteFrameSchema = z.object({
   d: z.object({
     id: z.string(),
     channelId: z.string(),
-    guildId: z.string(),
+    guildId: z.string().nullish().transform((v) => v ?? null),
   }),
 })
 
@@ -88,7 +88,7 @@ export const messageReactionAddFrameSchema = z.object({
   t: z.literal('MESSAGE_REACTION_ADD'),
   d: z.object({
     channelId: z.string(),
-    guildId: z.string(),
+    guildId: z.string().nullish().transform((v) => v ?? null),
     messageId: z.string(),
     userId: z.string(),
     emoji: z.string(),
@@ -99,7 +99,7 @@ export const messageReactionRemoveFrameSchema = z.object({
   t: z.literal('MESSAGE_REACTION_REMOVE'),
   d: z.object({
     channelId: z.string(),
-    guildId: z.string(),
+    guildId: z.string().nullish().transform((v) => v ?? null),
     messageId: z.string(),
     userId: z.string(),
     emoji: z.string(),
@@ -177,7 +177,7 @@ export const userTypingFrameSchema = z.object({
   t: z.literal('USER_TYPING'),
   d: z.object({
     channelId: z.string(),
-    guildId: z.string(),
+    guildId: z.string().nullish().transform((v) => v ?? null),
     userId: z.string(),
     username: z.string(),
     timestamp: z.number(),

@@ -70,6 +70,26 @@ func (r *memoryUserRepo) GetByLogin(_ context.Context, login string) (*domain.Us
 	return nil, domain.NewError(domain.ErrNotFound, "USER_NOT_FOUND", "user not found")
 }
 
+func (r *memoryUserRepo) SearchByUsername(_ context.Context, query string, excludeUserID uuid.UUID, limit int) ([]domain.User, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	q := strings.ToLower(strings.TrimSpace(query))
+	out := make([]domain.User, 0)
+	for _, u := range r.users {
+		if u.ID == excludeUserID {
+			continue
+		}
+		if strings.Contains(strings.ToLower(u.Username), q) || strings.Contains(strings.ToLower(u.DisplayName), q) {
+			out = append(out, u)
+			if limit > 0 && len(out) >= limit {
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
 func (r *memoryUserRepo) Update(_ context.Context, id uuid.UUID, params domain.UpdateUserParams) (*domain.User, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

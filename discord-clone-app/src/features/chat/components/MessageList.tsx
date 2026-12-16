@@ -412,8 +412,9 @@ export function MessageList({
         ) : messages.length === 0 ? (
           <div className="chat-empty-state">
             <p className="chat-empty-hint">
-              Chưa có tin nhắn nào trong #{channel.name}. Nội dung trao đổi của kênh sẽ hiển thị tại
-              đây.
+              {channel.type === 2
+                ? `Đây là phần mở đầu cuộc trò chuyện trực tiếp với ${channel.name}. Nội dung trao đổi riêng tư sẽ hiển thị tại đây.`
+                : `Chưa có tin nhắn nào trong #${channel.name}. Nội dung trao đổi của kênh sẽ hiển thị tại đây.`}
             </p>
             {onFocusComposer && (
               <button
@@ -433,7 +434,7 @@ export function MessageList({
               const canReact = Boolean(onToggleReaction) && !isOptimistic
               const canReply = Boolean(onReplyMessage) && !isOptimistic
               const canEdit = isAuthor && !isOptimistic
-              const canDelete = (isAuthor || canManageChannels) && !isOptimistic
+              const canDelete = (isAuthor || (channel.type !== 2 && canManageChannels)) && !isOptimistic
               const isEditingThis = editingId === msg.id
               const isPickerOpen = pickerState?.messageId === msg.id
               const isGrouped = canGroupWithPrevious(messages[idx - 1], msg)

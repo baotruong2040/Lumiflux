@@ -68,14 +68,34 @@ export interface Invite {
   createdAt: string
 }
 
+export interface PublicUser {
+  id: string
+  username: string
+  displayName: string
+  avatarUrl: string | null
+}
+
 export interface Channel {
   id: string
-  guildId: string
+  guildId: string | null
   name: string
   type: number
   topic: string | null
   position: number
   createdAt: string
+}
+
+export interface DMChannel {
+  id: string
+  type: number
+  name: string
+  peer: PublicUser
+  lastMessageAt: string | null
+  createdAt: string
+}
+
+export interface OpenDMRequest {
+  recipientId: string
 }
 
 export interface CreateGuildRequest {

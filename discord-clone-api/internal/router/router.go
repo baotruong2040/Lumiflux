@@ -17,11 +17,12 @@ type Dependencies struct {
 	Logger            *slog.Logger
 	TokenManager      domain.TokenManager
 	RateLimiter       domain.RateLimiter
-	HealthController  *controller.HealthController
-	AuthController    *controller.AuthController
-	UserController    *controller.UserController
-	GuildController   *controller.GuildController
-	InviteController  *controller.InviteController
+	HealthController   *controller.HealthController
+	AuthController     *controller.AuthController
+	UserController     *controller.UserController
+	DMController       *controller.DMController
+	GuildController    *controller.GuildController
+	InviteController   *controller.InviteController
 	ChannelController  *controller.ChannelController
 	MessageController  *controller.MessageController
 	WSTicketController *controller.WSTicketController
@@ -72,6 +73,17 @@ func New(deps Dependencies) *gin.Engine {
 	{
 		users.GET("/@me", deps.UserController.GetMe)
 		users.PATCH("/@me", deps.UserController.UpdateMe)
+		if deps.DMController != nil {
+			users.GET("/search", deps.DMController.SearchUsers)
+		}
+	}
+
+	if deps.DMController != nil {
+		dms := v1.Group("/dms", middleware.Auth(deps.TokenManager))
+		{
+			dms.GET("", deps.DMController.List)
+			dms.POST("", deps.DMController.Open)
+		}
 	}
 
 	if deps.WSTicketController != nil {

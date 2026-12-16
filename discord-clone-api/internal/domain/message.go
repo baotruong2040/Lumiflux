@@ -69,6 +69,11 @@ type MessageEventPublisher interface {
 	PublishMessageDelete(ctx context.Context, guildID, channelID, messageID uuid.UUID)
 	PublishMessageReactionAdd(ctx context.Context, guildID, channelID, messageID, userID uuid.UUID, emoji string)
 	PublishMessageReactionRemove(ctx context.Context, guildID, channelID, messageID, userID uuid.UUID, emoji string)
+	PublishDMMessageCreate(ctx context.Context, recipientUserIDs []uuid.UUID, msg Message)
+	PublishDMMessageUpdate(ctx context.Context, recipientUserIDs []uuid.UUID, msg Message)
+	PublishDMMessageDelete(ctx context.Context, recipientUserIDs []uuid.UUID, channelID, messageID uuid.UUID)
+	PublishDMMessageReactionAdd(ctx context.Context, recipientUserIDs []uuid.UUID, channelID, messageID, actorUserID uuid.UUID, emoji string)
+	PublishDMMessageReactionRemove(ctx context.Context, recipientUserIDs []uuid.UUID, channelID, messageID, actorUserID uuid.UUID, emoji string)
 }
 
 // NoopMessageEventPublisher is used when realtime message broadcasting is disabled.
@@ -89,4 +94,22 @@ func (NoopMessageEventPublisher) PublishMessageReactionAdd(_ context.Context, _,
 
 // PublishMessageReactionRemove is a no-op placeholder.
 func (NoopMessageEventPublisher) PublishMessageReactionRemove(_ context.Context, _, _, _, _ uuid.UUID, _ string) {
+}
+
+// PublishDMMessageCreate is a no-op placeholder.
+func (NoopMessageEventPublisher) PublishDMMessageCreate(_ context.Context, _ []uuid.UUID, _ Message) {}
+
+// PublishDMMessageUpdate is a no-op placeholder.
+func (NoopMessageEventPublisher) PublishDMMessageUpdate(_ context.Context, _ []uuid.UUID, _ Message) {}
+
+// PublishDMMessageDelete is a no-op placeholder.
+func (NoopMessageEventPublisher) PublishDMMessageDelete(_ context.Context, _ []uuid.UUID, _, _ uuid.UUID) {
+}
+
+// PublishDMMessageReactionAdd is a no-op placeholder.
+func (NoopMessageEventPublisher) PublishDMMessageReactionAdd(_ context.Context, _ []uuid.UUID, _, _, _ uuid.UUID, _ string) {
+}
+
+// PublishDMMessageReactionRemove is a no-op placeholder.
+func (NoopMessageEventPublisher) PublishDMMessageReactionRemove(_ context.Context, _ []uuid.UUID, _, _, _ uuid.UUID, _ string) {
 }

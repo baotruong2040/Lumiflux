@@ -11,6 +11,7 @@ import type { ChatMessage } from '../types'
 
 export interface MessageComposerProps {
   channelName: string
+  isDm?: boolean
   inputRef?: RefObject<HTMLTextAreaElement | null>
   replyTarget?: ChatMessage | null
   onCancelReply?: () => void
@@ -23,6 +24,7 @@ const TYPING_THROTTLE_MS = 2500
 
 export function MessageComposer({
   channelName,
+  isDm = false,
   inputRef,
   replyTarget,
   onCancelReply,
@@ -121,6 +123,8 @@ export function MessageComposer({
     }
   }
 
+  const targetPrefix = isDm ? '@' : '#'
+
   return (
     <div className="chat-composer-wrap">
       {validationError && (
@@ -156,8 +160,8 @@ export function MessageComposer({
           ref={setTextareaNode}
           rows={1}
           className="chat-composer-input"
-          placeholder={`Nhắn tin vào #${channelName}`}
-          aria-label={`Nhắn tin vào #${channelName}`}
+          placeholder={`Nhắn tin ${isDm ? 'tới' : 'vào'} ${targetPrefix}${channelName}`}
+          aria-label={`Nhắn tin ${isDm ? 'tới' : 'vào'} ${targetPrefix}${channelName}`}
           value={text}
           onChange={handleChange}
           onCompositionStart={handleCompositionStart}

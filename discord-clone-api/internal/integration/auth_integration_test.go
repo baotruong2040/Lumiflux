@@ -102,6 +102,7 @@ func newIntegrationBackendInstance(
 	userRepo := postgres.NewUserRepository(pool)
 	guildRepo := postgres.NewGuildRepository(pool)
 	channelRepo := postgres.NewChannelRepository(pool)
+	dmRepo := postgres.NewDMRepository(pool)
 	messageRepo := postgres.NewMessageRepository(pool)
 	inviteRepo := postgres.NewInviteRepository(pool)
 	rateLimiter := redisstore.NewRateLimiter(redisClient)
@@ -139,6 +140,7 @@ func newIntegrationBackendInstance(
 		jwtMgr,
 		cfg.RefreshTokenTTL,
 	)
+	dmSvc := service.NewDMService(userRepo, dmRepo)
 	guildSvc := service.NewGuildService(guildRepo, redisstore.NewPresenceStore(redisClient), subManager, eventPublisher)
 	inviteSvc := service.NewInviteService(guildRepo, inviteRepo, subManager, eventPublisher)
 	channelSvc := service.NewChannelService(guildRepo, channelRepo, eventPublisher)
@@ -150,7 +152,7 @@ func newIntegrationBackendInstance(
 		eventPublisher,
 		cfg.MessageRateLimit,
 		cfg.MessageRateWindow,
-	)
+	).WithDMRepository(dmRepo)
 	ticketSvc := service.NewTicketService(ticketStore, cfg.WSTicketTTL)
 	presenceStore := redisstore.NewPresenceStore(redisClient)
 	typingStore := redisstore.NewTypingStore(redisClient)
@@ -163,7 +165,7 @@ func newIntegrationBackendInstance(
 		eventPublisher,
 		60*time.Second,
 		3*time.Second,
-	)
+	).WithDM(dmRepo, userRepo)
 	gateway.BindRealtimeHooks(hub, realtimeSvc, log)
 	wsHandler := gateway.NewHandler(hub, ticketSvc, guildRepo, cfg.CORSAllowedOrigins, log)
 
@@ -175,6 +177,7 @@ func newIntegrationBackendInstance(
 		HealthController:   controller.NewHealthController(postgres.NewHealthChecker(pool), redisstore.NewHealthChecker(redisClient), log),
 		AuthController:     controller.NewAuthController(authSvc),
 		UserController:     controller.NewUserController(authSvc, middleware.GetUserID),
+		DMController:       controller.NewDMController(dmSvc, middleware.GetUserID),
 		GuildController:    controller.NewGuildController(guildSvc, middleware.GetUserID),
 		InviteController:   controller.NewInviteController(inviteSvc, middleware.GetUserID),
 		ChannelController:  controller.NewChannelController(channelSvc, middleware.GetUserID),

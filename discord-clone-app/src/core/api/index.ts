@@ -1,5 +1,6 @@
 export { authApi } from './authApi'
 export { channelApi } from './channelApi'
+export { dmApi } from './dmApi'
 export { guildApi } from './guildApi'
 export { messageApi } from './messageApi'
 export { wsApi } from './wsApi'
@@ -18,6 +19,7 @@ export type {
   CreateChannelRequest,
   CreateGuildRequest,
   CreateInviteRequest,
+  DMChannel,
   Guild,
   GuildMember,
   GuildRole,
@@ -30,6 +32,8 @@ export type {
   MessageReaction,
   MessageReplyRef,
   MessageSearchResult,
+  OpenDMRequest,
+  PublicUser,
   RefreshRequest,
   RegisterRequest,
   SearchGuildMessagesParams,

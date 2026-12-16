@@ -255,3 +255,11 @@ export function SearchIcon(props: IconProps) {
     </svg>
   )
 }
+
+export function MessageCircleIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" width="20" height="20" {...baseStroke} {...props}>
+      <path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8A8.5 8.5 0 1 1 21 11.5Z" />
+    </svg>
+  )
+}

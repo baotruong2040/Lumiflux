@@ -15,6 +15,8 @@ export function AppRouter() {
 
         <Route element={<ProtectedRoute />}>
           <Route path="/app" element={<WorkspacePage />} />
+          <Route path="/app/dms" element={<WorkspacePage />} />
+          <Route path="/app/dms/:channelId" element={<WorkspacePage />} />
           <Route path="/app/guilds/:guildId" element={<WorkspacePage />} />
           <Route path="/app/guilds/:guildId/channels/:channelId" element={<WorkspacePage />} />
         </Route>

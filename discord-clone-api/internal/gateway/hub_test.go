@@ -607,6 +607,149 @@ func TestHub_HooksRegisteredBeforeRun(t *testing.T) {
 	require.Eventually(t, func() bool { return offlineEvents.Load() == 1 }, time.Second, 5*time.Millisecond)
 }
 
+func TestHub_DynamicChannelHooksAndUserBroadcast(t *testing.T) {
+	t.Cleanup(func() { goleak.VerifyNone(t) })
+
+	ctx, cancel := context.WithCancel(context.Background())
+	log := logger.NewWithWriter(io.Discard, "error")
+	hub := NewHub(25*time.Second, log)
+
+	var hookMu sync.Mutex
+	var addedCalls [][]string
+	var removedCalls [][]string
+	hub.SetChannelHooks(
+		func(channels []string) {
+			hookMu.Lock()
+			addedCalls = append(addedCalls, append([]string(nil), channels...))
+			hookMu.Unlock()
+		},
+		func(channels []string) {
+			hookMu.Lock()
+			removedCalls = append(removedCalls, append([]string(nil), channels...))
+			hookMu.Unlock()
+		},
+	)
+
+	hubDone := make(chan struct{})
+	go func() {
+		defer close(hubDone)
+		hub.Run(ctx)
+	}()
+	defer func() {
+		cancel()
+		<-hubDone
+	}()
+
+	userA := idgen.MustUUIDv7()
+	userB := idgen.MustUUIDv7()
+	guild1 := idgen.MustUUIDv7()
+	guild2 := idgen.MustUUIDv7()
+
+	clientA := NewFakeClient(hub, userA, []uuid.UUID{guild1})
+	require.True(t, hub.Register(clientA))
+
+	// Register calls onChannelsAdded synchronously before READY arrives.
+	hookMu.Lock()
+	require.Len(t, addedCalls, 1)
+	assert.ElementsMatch(t, []string{userPubSubPrefix + userA.String(), guildPubSubPrefix + guild1.String()}, addedCalls[0])
+	hookMu.Unlock()
+
+	select {
+	case readyFrame := <-clientA.Send():
+		assert.Contains(t, string(readyFrame), EventReady)
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for READY frame on clientA")
+	}
+
+	// Second user in same guild only triggers user:{userB} addition (ref-counted guild1).
+	clientB := NewFakeClient(hub, userB, []uuid.UUID{guild1})
+	require.True(t, hub.Register(clientB))
+	select {
+	case readyFrame := <-clientB.Send():
+		assert.Contains(t, string(readyFrame), EventReady)
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for READY frame on clientB")
+	}
+
+	hookMu.Lock()
+	require.Len(t, addedCalls, 2)
+	assert.Equal(t, []string{userPubSubPrefix + userB.String()}, addedCalls[1])
+	hookMu.Unlock()
+
+	// ActiveChannels lists guild1 + both users sorted.
+	assert.Len(t, hub.ActiveChannels(), 3)
+
+	// FilterInactiveChannels keeps active guild1 and userA filtered out.
+	assert.Empty(t, hub.FilterInactiveChannels(ctx, []string{guildPubSubPrefix + guild1.String(), userPubSubPrefix + userA.String()}))
+
+	// BroadcastToUser delivers strictly to target user.
+	dmFrame, err := MarshalFrame(EventMessageCreate, map[string]any{"content": "dm-direct"})
+	require.NoError(t, err)
+	require.True(t, hub.BroadcastToUser(ctx, userA, dmFrame))
+
+	select {
+	case got := <-clientA.Send():
+		assert.Contains(t, string(got), "dm-direct")
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for BroadcastToUser frame")
+	}
+	select {
+	case unexpected := <-clientB.Send():
+		t.Fatalf("unexpected BroadcastToUser delivery to clientB: %s", string(unexpected))
+	case <-time.After(25 * time.Millisecond):
+	}
+
+	// EnsureUserGuildJoined joins userA into guild2, fires 0->1 hook, and deduplicates second call.
+	joinFrame, err := MarshalFrame(EventGuildMemberAdd, map[string]any{"guildId": guild2.String()})
+	require.NoError(t, err)
+	hub.EnsureUserGuildJoined(ctx, userA, guild2, joinFrame)
+	select {
+	case got := <-clientA.Send():
+		assert.Contains(t, string(got), EventGuildMemberAdd)
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for EnsureUserGuildJoined frame")
+	}
+	hub.EnsureUserGuildJoined(ctx, userA, guild2, joinFrame)
+	select {
+	case dup := <-clientA.Send():
+		t.Fatalf("duplicate frame delivered on repeat EnsureUserGuildJoined: %s", string(dup))
+	case <-time.After(25 * time.Millisecond):
+	}
+
+	// Unregistering clientA releases user:userA and guild:guild2, leaving guild:guild1 active via clientB.
+	hub.Unregister(clientA)
+	require.Eventually(t, func() bool {
+		inactive := hub.FilterInactiveChannels(ctx, []string{
+			guildPubSubPrefix + guild1.String(),
+			guildPubSubPrefix + guild2.String(),
+			userPubSubPrefix + userA.String(),
+		})
+		return len(inactive) == 2
+	}, time.Second, 5*time.Millisecond)
+
+	// Unregistering clientB releases guild:guild1 and user:userB too.
+	hub.Unregister(clientB)
+	require.Eventually(t, func() bool {
+		return len(hub.ActiveChannels()) == 0
+	}, time.Second, 5*time.Millisecond)
+
+	require.Eventually(t, func() bool {
+		hookMu.Lock()
+		defer hookMu.Unlock()
+		seen := make(map[string]struct{}, 4)
+		for _, batch := range removedCalls {
+			for _, ch := range batch {
+				seen[ch] = struct{}{}
+			}
+		}
+		_, hasG1 := seen[guildPubSubPrefix+guild1.String()]
+		_, hasG2 := seen[guildPubSubPrefix+guild2.String()]
+		_, hasU1 := seen[userPubSubPrefix+userA.String()]
+		_, hasU2 := seen[userPubSubPrefix+userB.String()]
+		return hasG1 && hasG2 && hasU1 && hasU2
+	}, time.Second, 5*time.Millisecond)
+}
+
 func BenchmarkFanout(b *testing.B) {
 	frame, err := MarshalFrame(EventMessageCreate, map[string]any{
 		"id":        "0196a1b2-3c4d-7e8f-9a0b-1c2d3e4f5a70",

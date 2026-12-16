@@ -35,6 +35,7 @@ type UpdateMessageInput struct {
 type MessageService struct {
 	guilds      domain.GuildRepository
 	channels    domain.ChannelRepository
+	dms         domain.DMRepository
 	messages    domain.MessageRepository
 	rateLimiter domain.RateLimiter
 	publisher   domain.MessageEventPublisher
@@ -66,6 +67,50 @@ func NewMessageService(
 	}
 }
 
+// WithDMRepository attaches DM channel membership and participant lookup support to MessageService.
+func (s *MessageService) WithDMRepository(dms domain.DMRepository) *MessageService {
+	s.dms = dms
+	return s
+}
+
+func (s *MessageService) authorizeChannel(
+	ctx context.Context,
+	userID uuid.UUID,
+	ch *domain.Channel,
+	loadParticipants bool,
+) (*uuid.UUID, *domain.GuildMember, []uuid.UUID, error) {
+	if ch.Type == domain.ChannelTypeDM {
+		if s.dms == nil {
+			return nil, nil, nil, domain.NewError(domain.ErrForbidden, "FORBIDDEN", "direct messages are not enabled")
+		}
+		ok, err := s.dms.IsParticipant(ctx, ch.ID, userID)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		if !ok {
+			return nil, nil, nil, domain.NewError(domain.ErrForbidden, "FORBIDDEN", "you are not a participant of this conversation")
+		}
+		if !loadParticipants {
+			return nil, nil, nil, nil
+		}
+		participants, err := s.dms.ListParticipantIDs(ctx, ch.ID)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		return nil, nil, participants, nil
+	}
+
+	if ch.GuildID == nil {
+		return nil, nil, nil, domain.NewError(domain.ErrNotFound, "CHANNEL_NOT_FOUND", "channel not found")
+	}
+	_, member, err := loadGuildAndMember(ctx, s.guilds, userID, *ch.GuildID)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	gid := *ch.GuildID
+	return &gid, member, nil, nil
+}
+
 // ListMessages returns cursor-paginated non-deleted messages in channelID enriched with batched reactions.
 func (s *MessageService) ListMessages(
 	ctx context.Context,
@@ -76,7 +121,7 @@ func (s *MessageService) ListMessages(
 	if err != nil {
 		return nil, err
 	}
-	if _, _, err := loadGuildAndMember(ctx, s.guilds, userID, ch.GuildID); err != nil {
+	if _, _, _, err := s.authorizeChannel(ctx, userID, ch, false); err != nil {
 		return nil, err
 	}
 
@@ -141,7 +186,7 @@ func (s *MessageService) SearchGuildMessages(
 		if err != nil {
 			return nil, err
 		}
-		if ch.GuildID != guildID {
+		if ch.GuildID == nil || *ch.GuildID != guildID {
 			return nil, domain.NewError(domain.ErrNotFound, "CHANNEL_NOT_FOUND", "channel not found in this guild")
 		}
 		idCopy := *channelID
@@ -187,7 +232,8 @@ func (s *MessageService) SendMessage(
 	if err != nil {
 		return nil, err
 	}
-	if _, _, err := loadGuildAndMember(ctx, s.guilds, userID, ch.GuildID); err != nil {
+	guildID, _, dmParticipants, err := s.authorizeChannel(ctx, userID, ch, true)
+	if err != nil {
 		return nil, err
 	}
 
@@ -243,7 +289,11 @@ func (s *MessageService) SendMessage(
 		return nil, err
 	}
 
-	s.publisher.PublishMessageCreate(ctx, ch.GuildID, *created)
+	if ch.Type == domain.ChannelTypeDM {
+		s.publisher.PublishDMMessageCreate(ctx, dmParticipants, *created)
+	} else if guildID != nil {
+		s.publisher.PublishMessageCreate(ctx, *guildID, *created)
+	}
 	return created, nil
 }
 
@@ -257,7 +307,8 @@ func (s *MessageService) UpdateMessage(
 	if err != nil {
 		return nil, err
 	}
-	if _, _, err := loadGuildAndMember(ctx, s.guilds, userID, ch.GuildID); err != nil {
+	guildID, _, dmParticipants, err := s.authorizeChannel(ctx, userID, ch, true)
+	if err != nil {
 		return nil, err
 	}
 
@@ -282,7 +333,11 @@ func (s *MessageService) UpdateMessage(
 		return nil, err
 	}
 
-	s.publisher.PublishMessageUpdate(ctx, ch.GuildID, *updated)
+	if ch.Type == domain.ChannelTypeDM {
+		s.publisher.PublishDMMessageUpdate(ctx, dmParticipants, *updated)
+	} else if guildID != nil {
+		s.publisher.PublishMessageUpdate(ctx, *guildID, *updated)
+	}
 	return updated, nil
 }
 
@@ -295,7 +350,7 @@ func (s *MessageService) DeleteMessage(
 	if err != nil {
 		return err
 	}
-	_, member, err := loadGuildAndMember(ctx, s.guilds, userID, ch.GuildID)
+	guildID, member, dmParticipants, err := s.authorizeChannel(ctx, userID, ch, true)
 	if err != nil {
 		return err
 	}
@@ -307,7 +362,7 @@ func (s *MessageService) DeleteMessage(
 	if existing.ChannelID != channelID {
 		return domain.NewError(domain.ErrNotFound, "MESSAGE_NOT_FOUND", "message not found")
 	}
-	if existing.AuthorID != userID && !member.Role.CanManageChannels() {
+	if existing.AuthorID != userID && (member == nil || !member.Role.CanManageChannels()) {
 		return domain.NewError(domain.ErrForbidden, "FORBIDDEN", "you do not have permission to delete this message")
 	}
 
@@ -315,7 +370,11 @@ func (s *MessageService) DeleteMessage(
 		return err
 	}
 
-	s.publisher.PublishMessageDelete(ctx, ch.GuildID, channelID, messageID)
+	if ch.Type == domain.ChannelTypeDM {
+		s.publisher.PublishDMMessageDelete(ctx, dmParticipants, channelID, messageID)
+	} else if guildID != nil {
+		s.publisher.PublishMessageDelete(ctx, *guildID, channelID, messageID)
+	}
 	return nil
 }
 
@@ -333,7 +392,8 @@ func (s *MessageService) AddReaction(
 	if err != nil {
 		return err
 	}
-	if _, _, err := loadGuildAndMember(ctx, s.guilds, userID, ch.GuildID); err != nil {
+	guildID, _, dmParticipants, err := s.authorizeChannel(ctx, userID, ch, true)
+	if err != nil {
 		return err
 	}
 
@@ -350,7 +410,11 @@ func (s *MessageService) AddReaction(
 		return err
 	}
 	if added {
-		s.publisher.PublishMessageReactionAdd(ctx, ch.GuildID, channelID, messageID, userID, emoji)
+		if ch.Type == domain.ChannelTypeDM {
+			s.publisher.PublishDMMessageReactionAdd(ctx, dmParticipants, channelID, messageID, userID, emoji)
+		} else if guildID != nil {
+			s.publisher.PublishMessageReactionAdd(ctx, *guildID, channelID, messageID, userID, emoji)
+		}
 	}
 	return nil
 }
@@ -369,7 +433,8 @@ func (s *MessageService) RemoveReaction(
 	if err != nil {
 		return err
 	}
-	if _, _, err := loadGuildAndMember(ctx, s.guilds, userID, ch.GuildID); err != nil {
+	guildID, _, dmParticipants, err := s.authorizeChannel(ctx, userID, ch, true)
+	if err != nil {
 		return err
 	}
 
@@ -386,7 +451,11 @@ func (s *MessageService) RemoveReaction(
 		return err
 	}
 	if removed {
-		s.publisher.PublishMessageReactionRemove(ctx, ch.GuildID, channelID, messageID, userID, emoji)
+		if ch.Type == domain.ChannelTypeDM {
+			s.publisher.PublishDMMessageReactionRemove(ctx, dmParticipants, channelID, messageID, userID, emoji)
+		} else if guildID != nil {
+			s.publisher.PublishMessageReactionRemove(ctx, *guildID, channelID, messageID, userID, emoji)
+		}
 	}
 	return nil
 }

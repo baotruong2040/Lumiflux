@@ -84,9 +84,9 @@ func (s *GuildService) CreateGuild(ctx context.Context, ownerID uuid.UUID, input
 	}
 	defaultChannel := &domain.Channel{
 		ID:       channelID,
-		GuildID:  guildID,
+		GuildID:  &guildID,
 		Name:     "general",
-		Type:     0,
+		Type:     domain.ChannelTypeText,
 		Position: 0,
 	}
 	ownerMember := &domain.GuildMember{

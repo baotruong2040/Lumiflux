@@ -1,11 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
-import { channelApi, guildApi } from '../../../core/api'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import { channelApi, dmApi, guildApi } from '../../../core/api'
 import type { Channel, GuildMember, GuildRole } from '../../../core/api'
 import { gatewayClient } from '../../../core/gateway'
 import { useAuthStore } from '../../auth/store/authStore'
 import { SearchMessagesModal } from '../../chat/components/SearchMessagesModal'
+import { DirectMessageSidebar } from '../../dm/components/DirectMessageSidebar'
+import { StartDmModal } from '../../dm/components/StartDmModal'
+import { getTotalDmUnread, useDmStore } from '../../dm/dmStore'
 import { useGatewayConnection } from '../../realtime/useGatewayConnection'
 import { ChannelSidebar } from '../components/ChannelSidebar'
 import { ChatArea } from '../components/ChatArea'
@@ -47,6 +50,8 @@ export function WorkspacePage() {
     guildId?: string
     channelId?: string
   }>()
+  const location = useLocation()
+  const isDmMode = location.pathname.startsWith('/app/dms')
   const navigate = useNavigate()
   const queryClient = useQueryClient()
 
@@ -61,6 +66,8 @@ export function WorkspacePage() {
   const setActiveGuild = useWorkspaceStore((s) => s.setActiveGuild)
   const setActiveChannel = useWorkspaceStore((s) => s.setActiveChannel)
   const resetWorkspace = useWorkspaceStore((s) => s.reset)
+  const unreadByChannel = useDmStore((s) => s.unreadByChannel)
+  const dmUnreadCount = useMemo(() => getTotalDmUnread(unreadByChannel), [unreadByChannel])
 
   const [isMobileNavViewport, setIsMobileNavViewport] = useState(() =>
     matchMediaQuery('(max-width: 719px)'),
@@ -83,6 +90,7 @@ export function WorkspacePage() {
   const [inviteOpen, setInviteOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
+  const [startDmOpen, setStartDmOpen] = useState(false)
   const [highlightState, setHighlightState] = useState<{
     channelId: string
     messageId: string
@@ -160,7 +168,14 @@ export function WorkspacePage() {
     enabled: Boolean(user),
   })
 
+  const dmsQuery = useQuery({
+    queryKey: ['dms'],
+    queryFn: () => dmApi.listDms(),
+    enabled: Boolean(user),
+  })
+
   const guilds = useMemo(() => guildsQuery.data ?? [], [guildsQuery.data])
+  const dms = useMemo(() => dmsQuery.data ?? [], [dmsQuery.data])
 
   const activeGuild = useMemo(() => {
     if (guilds.length === 0) return null
@@ -176,17 +191,26 @@ export function WorkspacePage() {
   const channelsQuery = useQuery({
     queryKey: ['channels', activeGuildId],
     queryFn: () => channelApi.listChannels(activeGuildId!),
-    enabled: Boolean(activeGuildId),
+    enabled: !isDmMode && Boolean(activeGuildId),
   })
 
   const membersQuery = useQuery({
     queryKey: ['members', activeGuildId],
     queryFn: () => guildApi.listMembers(activeGuildId!),
-    enabled: Boolean(activeGuildId),
+    enabled: !isDmMode && Boolean(activeGuildId),
   })
 
   const channels = useMemo(() => channelsQuery.data ?? [], [channelsQuery.data])
   const members = useMemo(() => membersQuery.data ?? [], [membersQuery.data])
+
+  const activeDm = useMemo(() => {
+    if (!isDmMode || dms.length === 0) return null
+    if (routeChannelId) {
+      const matched = dms.find((d) => d.id === routeChannelId)
+      if (matched) return matched
+    }
+    return dms[0]
+  }, [isDmMode, dms, routeChannelId])
 
   useEffect(() => {
     return () => {
@@ -197,7 +221,7 @@ export function WorkspacePage() {
   }, [])
 
   useEffect(() => {
-    if (!activeGuildId) return
+    if (isDmMode || !activeGuildId) return
     function handleKeyDown(e: KeyboardEvent) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
@@ -206,9 +230,9 @@ export function WorkspacePage() {
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [activeGuildId])
+  }, [isDmMode, activeGuildId])
 
-  const activeChannel = useMemo(() => {
+  const activeGuildChannel = useMemo(() => {
     if (channels.length === 0) return null
     if (routeChannelId) {
       const matched = channels.find((c) => c.id === routeChannelId)
@@ -217,16 +241,40 @@ export function WorkspacePage() {
     return channels.find((c) => c.name === 'general') ?? channels[0]
   }, [channels, routeChannelId])
 
+  const activeDmChannel: Channel | null = useMemo(() => {
+    if (!isDmMode || !activeDm) return null
+    return {
+      id: activeDm.id,
+      guildId: null,
+      name: activeDm.peer.displayName || activeDm.peer.username,
+      type: 2,
+      topic: `@${activeDm.peer.username}`,
+      position: 0,
+      createdAt: activeDm.createdAt,
+    }
+  }, [isDmMode, activeDm])
+
+  const effectiveGuildId = isDmMode ? null : activeGuildId
+  const activeChannel = isDmMode ? activeDmChannel : activeGuildChannel
   const activeChannelId = activeChannel?.id ?? null
 
   const currentRole: GuildRole | null = useMemo(() => {
-    if (!activeGuild || !user) return null
+    if (isDmMode || !activeGuild || !user) return null
     const me = members.find((m) => m.userId === user.id)
     if (me) return me.role
     return activeGuild.ownerId === user.id ? 'owner' : 'member'
-  }, [activeGuild, members, user])
+  }, [isDmMode, activeGuild, members, user])
 
   useEffect(() => {
+    if (isDmMode) {
+      if (activeDm) {
+        const peerName = activeDm.peer.displayName || activeDm.peer.username
+        document.title = `@${peerName} | Tin nhắn trực tiếp | Lumiflux`
+      } else {
+        document.title = 'Tin nhắn trực tiếp | Lumiflux'
+      }
+      return
+    }
     if (activeChannel && activeGuild) {
       document.title = `#${activeChannel.name} | ${activeGuild.name} | Lumiflux`
     } else if (activeGuild) {
@@ -234,17 +282,37 @@ export function WorkspacePage() {
     } else {
       document.title = 'Lumiflux'
     }
-  }, [activeGuild, activeChannel])
+  }, [isDmMode, activeDm, activeGuild, activeChannel])
 
   useEffect(() => {
-    setActiveGuild(activeGuildId)
-  }, [activeGuildId, setActiveGuild])
+    setActiveGuild(effectiveGuildId)
+  }, [effectiveGuildId, setActiveGuild])
 
   useEffect(() => {
     setActiveChannel(activeChannelId)
   }, [activeChannelId, setActiveChannel])
 
   useEffect(() => {
+    if (isDmMode && activeDm?.id) {
+      useDmStore.getState().markRead(activeDm.id)
+    }
+  }, [isDmMode, activeDm?.id])
+
+  useEffect(() => {
+    if (isDmMode) {
+      if (!dmsQuery.isSuccess) return
+      if (dms.length === 0) {
+        if (routeChannelId) {
+          navigate('/app/dms', { replace: true })
+        }
+        return
+      }
+      if (activeDm && routeChannelId !== activeDm.id) {
+        navigate(`/app/dms/${activeDm.id}`, { replace: true })
+      }
+      return
+    }
+
     if (!guildsQuery.isSuccess) return
 
     if (guilds.length === 0) {
@@ -268,6 +336,10 @@ export function WorkspacePage() {
       navigate(`/app/guilds/${activeGuildId}`, { replace: true })
     }
   }, [
+    isDmMode,
+    dmsQuery.isSuccess,
+    dms.length,
+    activeDm,
     guildsQuery.isSuccess,
     channelsQuery.isSuccess,
     guilds.length,
@@ -438,6 +510,7 @@ export function WorkspacePage() {
     await logout()
     queryClient.clear()
     resetWorkspace()
+    useDmStore.getState().clearAll()
     navigate('/login', { replace: true })
   }
 
@@ -458,7 +531,13 @@ export function WorkspacePage() {
     <>
       <ServerBar
         guilds={guilds}
-        activeGuildId={activeGuildId}
+        activeGuildId={effectiveGuildId}
+        isDmMode={isDmMode}
+        dmUnreadCount={dmUnreadCount}
+        onSelectDms={() => {
+          navigate('/app/dms')
+          if (isDrawer) setMobileNavOpen(false)
+        }}
         onSelectGuild={(guildId) => {
           navigate(`/app/guilds/${guildId}`)
           if (isDrawer) setMobileNavOpen(false)
@@ -473,60 +552,87 @@ export function WorkspacePage() {
         }}
       />
 
-      <ChannelSidebar
-        user={user}
-        activeGuild={activeGuild}
-        role={currentRole}
-        channels={channels}
-        activeChannelId={activeChannelId}
-        isLoadingChannels={channelsQuery.isLoading}
-        channelsError={channelsQuery.isError}
-        onRetryChannels={() => void channelsQuery.refetch()}
-        onSelectChannel={(channelId) => {
-          if (activeGuildId) {
-            navigate(`/app/guilds/${activeGuildId}/channels/${channelId}`)
+      {isDmMode ? (
+        <DirectMessageSidebar
+          user={user}
+          dms={dms}
+          activeChannelId={activeChannelId}
+          unreadByChannel={unreadByChannel}
+          isLoadingDms={dmsQuery.isLoading}
+          dmsError={dmsQuery.isError}
+          onRetryDms={() => void dmsQuery.refetch()}
+          onSelectDm={(dmChannelId) => {
+            useDmStore.getState().markRead(dmChannelId)
+            navigate(`/app/dms/${dmChannelId}`)
             if (isDrawer) setMobileNavOpen(false)
-          }
-        }}
-        onOpenCreateChannel={() => {
-          if (isDrawer) setMobileNavOpen(false)
-          setChannelModal({ mode: 'create', channel: null })
-        }}
-        onOpenEditChannel={(channel) => {
-          if (isDrawer) setMobileNavOpen(false)
-          setChannelModal({ mode: 'edit', channel })
-        }}
-        onOpenDeleteChannel={(channel) => {
-          if (isDrawer) setMobileNavOpen(false)
-          setConfirmState({ kind: 'delete-channel', channel })
-        }}
-        onOpenInvite={() => {
-          if (isDrawer) setMobileNavOpen(false)
-          setInviteOpen(true)
-        }}
-        onOpenEditServer={() => {
-          if (isDrawer) setMobileNavOpen(false)
-          setEditServerOpen(true)
-        }}
-        onOpenLeaveServer={() => {
-          if (activeGuild) {
+          }}
+          onOpenStartDm={() => {
             if (isDrawer) setMobileNavOpen(false)
-            setConfirmState({ kind: 'leave-guild', guildId: activeGuild.id, guildName: activeGuild.name })
-          }
-        }}
-        onOpenDeleteServer={() => {
-          if (activeGuild) {
+            setStartDmOpen(true)
+          }}
+          onOpenSettings={() => {
             if (isDrawer) setMobileNavOpen(false)
-            setConfirmState({ kind: 'delete-guild', guildId: activeGuild.id, guildName: activeGuild.name })
-          }
-        }}
-        onOpenSettings={() => {
-          if (isDrawer) setMobileNavOpen(false)
-          setSettingsOpen(true)
-        }}
-        onLogout={handleLogout}
-        onCloseMobileNav={isDrawer ? closeMobileNavAndRestore : undefined}
-      />
+            setSettingsOpen(true)
+          }}
+          onLogout={handleLogout}
+          onCloseMobileNav={isDrawer ? closeMobileNavAndRestore : undefined}
+        />
+      ) : (
+        <ChannelSidebar
+          user={user}
+          activeGuild={activeGuild}
+          role={currentRole}
+          channels={channels}
+          activeChannelId={activeChannelId}
+          isLoadingChannels={channelsQuery.isLoading}
+          channelsError={channelsQuery.isError}
+          onRetryChannels={() => void channelsQuery.refetch()}
+          onSelectChannel={(channelId) => {
+            if (activeGuildId) {
+              navigate(`/app/guilds/${activeGuildId}/channels/${channelId}`)
+              if (isDrawer) setMobileNavOpen(false)
+            }
+          }}
+          onOpenCreateChannel={() => {
+            if (isDrawer) setMobileNavOpen(false)
+            setChannelModal({ mode: 'create', channel: null })
+          }}
+          onOpenEditChannel={(channel) => {
+            if (isDrawer) setMobileNavOpen(false)
+            setChannelModal({ mode: 'edit', channel })
+          }}
+          onOpenDeleteChannel={(channel) => {
+            if (isDrawer) setMobileNavOpen(false)
+            setConfirmState({ kind: 'delete-channel', channel })
+          }}
+          onOpenInvite={() => {
+            if (isDrawer) setMobileNavOpen(false)
+            setInviteOpen(true)
+          }}
+          onOpenEditServer={() => {
+            if (isDrawer) setMobileNavOpen(false)
+            setEditServerOpen(true)
+          }}
+          onOpenLeaveServer={() => {
+            if (activeGuild) {
+              if (isDrawer) setMobileNavOpen(false)
+              setConfirmState({ kind: 'leave-guild', guildId: activeGuild.id, guildName: activeGuild.name })
+            }
+          }}
+          onOpenDeleteServer={() => {
+            if (activeGuild) {
+              if (isDrawer) setMobileNavOpen(false)
+              setConfirmState({ kind: 'delete-guild', guildId: activeGuild.id, guildName: activeGuild.name })
+            }
+          }}
+          onOpenSettings={() => {
+            if (isDrawer) setMobileNavOpen(false)
+            setSettingsOpen(true)
+          }}
+          onLogout={handleLogout}
+          onCloseMobileNav={isDrawer ? closeMobileNavAndRestore : undefined}
+        />
+      )}
     </>
   )
 
@@ -557,7 +663,7 @@ export function WorkspacePage() {
               className="ws-nav-drawer"
               role="dialog"
               aria-modal="true"
-              aria-label="Điều hướng máy chủ và kênh"
+              aria-label={isDmMode ? 'Điều hướng tin nhắn trực tiếp' : 'Điều hướng máy chủ và kênh'}
             >
               {navContent(true)}
             </div>
@@ -568,6 +674,12 @@ export function WorkspacePage() {
           currentUser={user}
           activeGuild={activeGuild}
           activeChannel={activeChannel}
+          isDmMode={isDmMode}
+          activeDm={activeDm}
+          isLoadingDms={dmsQuery.isLoading}
+          dmsError={dmsQuery.isError}
+          onRetryDms={() => void dmsQuery.refetch()}
+          onOpenStartDm={() => setStartDmOpen(true)}
           role={currentRole}
           members={members}
           isLoadingGuilds={guildsQuery.isLoading}
@@ -725,7 +837,7 @@ export function WorkspacePage() {
           }}
         />
 
-        {activeGuild && (
+        {!isDmMode && activeGuild && (
           <SearchMessagesModal
             key={activeGuild.id}
             open={searchOpen}
@@ -736,6 +848,15 @@ export function WorkspacePage() {
             onSelectResult={handleSelectSearchResult}
           />
         )}
+
+        <StartDmModal
+          open={startDmOpen}
+          onClose={() => setStartDmOpen(false)}
+          onOpenedDm={(dm) => {
+            setMobileNavOpen(false)
+            navigate(`/app/dms/${dm.id}`)
+          }}
+        />
 
         <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       </div>

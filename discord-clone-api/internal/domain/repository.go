@@ -12,6 +12,7 @@ type UserRepository interface {
 	Create(ctx context.Context, user *User) error
 	GetByID(ctx context.Context, id uuid.UUID) (*User, error)
 	GetByLogin(ctx context.Context, login string) (*User, error)
+	SearchByUsername(ctx context.Context, query string, excludeUserID uuid.UUID, limit int) ([]User, error)
 	Update(ctx context.Context, id uuid.UUID, params UpdateUserParams) (*User, error)
 }
 
@@ -115,4 +116,12 @@ type MessageRepository interface {
 type TicketStore interface {
 	SaveTicket(ctx context.Context, ticket string, userID uuid.UUID, ttl time.Duration) error
 	ConsumeTicket(ctx context.Context, ticket string) (uuid.UUID, error)
+}
+
+// DMRepository defines persistence operations for 1-1 direct message channels and participants.
+type DMRepository interface {
+	FindOrCreateDM(ctx context.Context, userA, userB uuid.UUID) (*DMChannel, bool, error)
+	ListByUser(ctx context.Context, userID uuid.UUID) ([]DMChannel, error)
+	IsParticipant(ctx context.Context, channelID, userID uuid.UUID) (bool, error)
+	ListParticipantIDs(ctx context.Context, channelID uuid.UUID) ([]uuid.UUID, error)
 }

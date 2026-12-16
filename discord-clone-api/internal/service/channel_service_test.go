@@ -31,7 +31,7 @@ func (r *stubChannelRepo) Create(_ context.Context, channel *domain.Channel) err
 
 	maxPos := -1
 	for _, existing := range r.channels {
-		if existing.GuildID == channel.GuildID {
+		if existing.GuildID != nil && channel.GuildID != nil && *existing.GuildID == *channel.GuildID {
 			if existing.Name == channel.Name {
 				return domain.NewError(domain.ErrConflict, "CHANNEL_NAME_TAKEN", "channel name already exists in this guild")
 			}
@@ -53,7 +53,7 @@ func (r *stubChannelRepo) ListByGuild(_ context.Context, guildID uuid.UUID) ([]d
 
 	out := make([]domain.Channel, 0)
 	for _, ch := range r.channels {
-		if ch.GuildID == guildID {
+		if ch.GuildID != nil && *ch.GuildID == guildID {
 			out = append(out, ch)
 		}
 	}
@@ -82,7 +82,7 @@ func (r *stubChannelRepo) Update(_ context.Context, channelID uuid.UUID, params 
 	}
 	if params.Name != nil {
 		for _, other := range r.channels {
-			if other.GuildID == ch.GuildID && other.ID != ch.ID && other.Name == *params.Name {
+			if other.GuildID != nil && ch.GuildID != nil && *other.GuildID == *ch.GuildID && other.ID != ch.ID && other.Name == *params.Name {
 				return nil, domain.NewError(domain.ErrConflict, "CHANNEL_NAME_TAKEN", "channel name already exists in this guild")
 			}
 		}
