@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { ApiError, authApi, configureHttpClientAuth } from '../../../core/api'
 import type { AuthResponse, LoginRequest, RegisterRequest, User } from '../../../core/api'
-import { storage } from '../../../core/platform'
+import { secureTokenStorage } from '../../../core/platform'
 
 export const ACCESS_TOKEN_KEY = 'lumiflux.accessToken'
 export const REFRESH_TOKEN_KEY = 'lumiflux.refreshToken'
@@ -26,13 +26,13 @@ let hydrateInFlight: Promise<void> | null = null
 
 export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
-  accessToken: storage.getItem(ACCESS_TOKEN_KEY),
-  refreshToken: storage.getItem(REFRESH_TOKEN_KEY),
+  accessToken: secureTokenStorage.getItemSync(ACCESS_TOKEN_KEY),
+  refreshToken: secureTokenStorage.getItemSync(REFRESH_TOKEN_KEY),
   status: 'idle',
 
   setSession(auth) {
-    storage.setItem(ACCESS_TOKEN_KEY, auth.accessToken)
-    storage.setItem(REFRESH_TOKEN_KEY, auth.refreshToken)
+    void secureTokenStorage.setItem(ACCESS_TOKEN_KEY, auth.accessToken)
+    void secureTokenStorage.setItem(REFRESH_TOKEN_KEY, auth.refreshToken)
     set({
       user: auth.user,
       accessToken: auth.accessToken,
@@ -46,8 +46,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   clearSession() {
-    storage.removeItem(ACCESS_TOKEN_KEY)
-    storage.removeItem(REFRESH_TOKEN_KEY)
+    void secureTokenStorage.removeItem(ACCESS_TOKEN_KEY)
+    void secureTokenStorage.removeItem(REFRESH_TOKEN_KEY)
     set({
       user: null,
       accessToken: null,
@@ -61,34 +61,38 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       return hydrateInFlight
     }
 
-    const storedAccess = storage.getItem(ACCESS_TOKEN_KEY)
-    const storedRefresh = storage.getItem(REFRESH_TOKEN_KEY)
-
-    if (!storedAccess && !storedRefresh) {
-      set({
-        user: null,
-        accessToken: null,
-        refreshToken: null,
-        status: 'unauthenticated',
-      })
-      return
-    }
-
-    set({
-      accessToken: storedAccess,
-      refreshToken: storedRefresh,
-      status: 'hydrating',
-    })
+    set({ status: 'hydrating' })
 
     hydrateInFlight = (async () => {
       try {
+        const [storedAccess, storedRefresh] = await Promise.all([
+          secureTokenStorage.getItem(ACCESS_TOKEN_KEY),
+          secureTokenStorage.getItem(REFRESH_TOKEN_KEY),
+        ])
+
+        if (!storedAccess && !storedRefresh) {
+          set({
+            user: null,
+            accessToken: null,
+            refreshToken: null,
+            status: 'unauthenticated',
+          })
+          return
+        }
+
+        set({
+          accessToken: storedAccess,
+          refreshToken: storedRefresh,
+          status: 'hydrating',
+        })
+
         if (storedAccess) {
           const user = await authApi.getMe()
           const latest = get()
           set({
             user,
-            accessToken: latest.accessToken ?? storage.getItem(ACCESS_TOKEN_KEY),
-            refreshToken: latest.refreshToken ?? storage.getItem(REFRESH_TOKEN_KEY),
+            accessToken: latest.accessToken ?? storedAccess,
+            refreshToken: latest.refreshToken ?? storedRefresh,
             status: 'authenticated',
           })
           return
@@ -124,7 +128,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   async logout() {
-    const refreshToken = get().refreshToken ?? storage.getItem(REFRESH_TOKEN_KEY)
+    const refreshToken =
+      get().refreshToken ?? (await secureTokenStorage.getItem(REFRESH_TOKEN_KEY))
     try {
       if (refreshToken) {
         await authApi.logout({ refreshToken })
@@ -140,8 +145,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 }))
 
 configureHttpClientAuth({
-  getAccessToken: () => useAuthStore.getState().accessToken ?? storage.getItem(ACCESS_TOKEN_KEY),
-  getRefreshToken: () => useAuthStore.getState().refreshToken ?? storage.getItem(REFRESH_TOKEN_KEY),
+  getAccessToken: () =>
+    useAuthStore.getState().accessToken ?? secureTokenStorage.getItemSync(ACCESS_TOKEN_KEY),
+  getRefreshToken: () =>
+    useAuthStore.getState().refreshToken ?? secureTokenStorage.getItemSync(REFRESH_TOKEN_KEY),
   onTokensRefreshed: (auth) => {
     useAuthStore.getState().setSession(auth)
   },

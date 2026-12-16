@@ -9,7 +9,7 @@ const publicUserSchema = z.object({
 
 const channelSchema = z.object({
   id: z.string(),
-  guildId: z.string(),
+  guildId: z.string().nullish().transform((v) => v ?? null),
   name: z.string(),
   type: z.number(),
   topic: z.string().nullish().transform((v) => v ?? null),
@@ -39,15 +39,40 @@ export const errorFrameSchema = z.object({
   }),
 })
 
+const replyRefSchema = z.object({
+  id: z.string(),
+  authorId: z.string(),
+  authorUsername: z.string(),
+  displayName: z.string(),
+  content: z.string(),
+  deleted: z.boolean(),
+})
+
+const attachmentSchema = z.object({
+  id: z.string(),
+  channelId: z.string(),
+  messageId: z.string().nullish().transform((v) => v ?? null),
+  filename: z.string(),
+  contentType: z.string(),
+  sizeBytes: z.number(),
+  width: z.number().nullish().transform((v) => v ?? null),
+  height: z.number().nullish().transform((v) => v ?? null),
+  url: z.string(),
+  createdAt: z.string(),
+})
+
 export const messageCreateFrameSchema = z.object({
   t: z.literal('MESSAGE_CREATE'),
   d: z.object({
     id: z.string(),
     channelId: z.string(),
-    guildId: z.string(),
+    guildId: z.string().nullish().transform((v) => v ?? null),
     author: publicUserSchema,
     content: z.string(),
     nonce: z.string().nullish().transform((v) => v ?? null),
+    replyToId: z.string().nullish().transform((v) => v ?? null),
+    replyTo: replyRefSchema.nullish().transform((v) => v ?? null),
+    attachments: z.array(attachmentSchema).optional(),
     editedAt: z.string().nullish().transform((v) => v ?? null),
     createdAt: z.string(),
   }),
@@ -58,7 +83,7 @@ export const messageUpdateFrameSchema = z.object({
   d: z.object({
     id: z.string(),
     channelId: z.string(),
-    guildId: z.string(),
+    guildId: z.string().nullish().transform((v) => v ?? null),
     content: z.string(),
     editedAt: z.string().nullish().transform((v) => v ?? null),
   }),
@@ -69,7 +94,29 @@ export const messageDeleteFrameSchema = z.object({
   d: z.object({
     id: z.string(),
     channelId: z.string(),
-    guildId: z.string(),
+    guildId: z.string().nullish().transform((v) => v ?? null),
+  }),
+})
+
+export const messageReactionAddFrameSchema = z.object({
+  t: z.literal('MESSAGE_REACTION_ADD'),
+  d: z.object({
+    channelId: z.string(),
+    guildId: z.string().nullish().transform((v) => v ?? null),
+    messageId: z.string(),
+    userId: z.string(),
+    emoji: z.string(),
+  }),
+})
+
+export const messageReactionRemoveFrameSchema = z.object({
+  t: z.literal('MESSAGE_REACTION_REMOVE'),
+  d: z.object({
+    channelId: z.string(),
+    guildId: z.string().nullish().transform((v) => v ?? null),
+    messageId: z.string(),
+    userId: z.string(),
+    emoji: z.string(),
   }),
 })
 
@@ -108,6 +155,15 @@ export const guildMemberAddFrameSchema = z.object({
   }),
 })
 
+export const guildMemberUpdateFrameSchema = z.object({
+  t: z.literal('GUILD_MEMBER_UPDATE'),
+  d: z.object({
+    guildId: z.string(),
+    userId: z.string(),
+    role: z.enum(['owner', 'admin', 'member']),
+  }),
+})
+
 export const guildMemberRemoveFrameSchema = z.object({
   t: z.literal('GUILD_MEMBER_REMOVE'),
   d: z.object({
@@ -135,7 +191,7 @@ export const userTypingFrameSchema = z.object({
   t: z.literal('USER_TYPING'),
   d: z.object({
     channelId: z.string(),
-    guildId: z.string(),
+    guildId: z.string().nullish().transform((v) => v ?? null),
     userId: z.string(),
     username: z.string(),
     timestamp: z.number(),
@@ -149,10 +205,13 @@ export const gatewayEventSchema = z.discriminatedUnion('t', [
   messageCreateFrameSchema,
   messageUpdateFrameSchema,
   messageDeleteFrameSchema,
+  messageReactionAddFrameSchema,
+  messageReactionRemoveFrameSchema,
   channelCreateFrameSchema,
   channelUpdateFrameSchema,
   channelDeleteFrameSchema,
   guildMemberAddFrameSchema,
+  guildMemberUpdateFrameSchema,
   guildMemberRemoveFrameSchema,
   guildDeleteFrameSchema,
   presenceUpdateFrameSchema,

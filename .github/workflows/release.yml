@@ -1,0 +1,111 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    name: Verify Backend and Frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: discord-clone-api/go.mod
+          cache-dependency-path: discord-clone-api/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: discord-clone-app/package-lock.json
+      - name: Run Go vet and tests
+        working-directory: discord-clone-api
+        run: |
+          go vet ./...
+          go test -race -count=1 ./...
+      - name: Run Frontend checks and build
+        working-directory: discord-clone-app
+        run: |
+          npm ci
+          npm run lint
+          npm test
+          npm run build
+
+  build-server:
+    name: Build Release Server Binaries
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: discord-clone-api/go.mod
+          cache-dependency-path: discord-clone-api/go.sum
+      - name: Cross-compile server binaries
+        working-directory: discord-clone-api
+        run: |
+          mkdir -p dist
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/lumiflux-api-linux-amd64 ./cmd/api
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o dist/lumiflux-api-linux-arm64 ./cmd/api
+          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o dist/lumiflux-api-darwin-arm64 ./cmd/api
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/lumiflux-api-windows-amd64.exe ./cmd/api
+          (cd dist && sha256sum lumiflux-api-* > SHA256SUMS.txt)
+      - name: Upload server binaries to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            discord-clone-api/dist/lumiflux-api-*
+            discord-clone-api/dist/SHA256SUMS.txt
+
+  build-desktop:
+    name: Build Tauri Desktop (${{ matrix.os }})
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            args: '--target universal-apple-darwin'
+          - os: ubuntu-22.04
+            args: ''
+          - os: windows-latest
+            args: ''
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: discord-clone-app/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: discord-clone-app/src-tauri
+      - name: Install Linux webkit dependencies
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - name: Install frontend dependencies
+        working-directory: discord-clone-app
+        run: npm ci
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: discord-clone-app
+          tagName: v__VERSION__
+          releaseName: Lumiflux v__VERSION__
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}

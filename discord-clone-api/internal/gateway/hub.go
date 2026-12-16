@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -20,9 +22,20 @@ type HubStats struct {
 	Guilds  int
 }
 
+const (
+	guildPubSubPrefix = "guild:"
+	userPubSubPrefix  = "user:"
+)
+
+type registerResult struct {
+	ok            bool
+	addedChannels []string
+	readyFrame    []byte
+}
+
 type registerReq struct {
 	client *Client
-	reply  chan bool
+	reply  chan registerResult
 }
 
 type broadcastAction uint8
@@ -32,6 +45,7 @@ const (
 	broadcastThenRemoveGuild
 	unsubscribeThenBroadcast
 	subscribeThenBroadcast
+	broadcastToUser
 )
 
 type broadcastMsg struct {
@@ -68,6 +82,8 @@ type Hub struct {
 	onUserOffline     func(userID uuid.UUID, guildIDs []uuid.UUID)
 	onHeartbeat       func(userID uuid.UUID)
 	onTypingStart     func(client *Client, data json.RawMessage)
+	onChannelsAdded   func(channels []string)
+	onChannelsRemoved func(channels []string)
 }
 
 var _ domain.GuildSubscriptionManager = (*Hub)(nil)
@@ -124,6 +140,14 @@ func (h *Hub) SetTypingHook(fn func(client *Client, data json.RawMessage)) {
 	h.hookMu.Unlock()
 }
 
+// SetChannelHooks registers callbacks invoked when active guild/user channel ref-counts transition 0->1 or 1->0.
+func (h *Hub) SetChannelHooks(onAdded func(channels []string), onRemoved func(channels []string)) {
+	h.hookMu.Lock()
+	h.onChannelsAdded = onAdded
+	h.onChannelsRemoved = onRemoved
+	h.hookMu.Unlock()
+}
+
 // Run owns and processes all state mutations on the hub actor goroutine until ctx is cancelled.
 func (h *Hub) Run(ctx context.Context) {
 	h.hookWG.Add(1)
@@ -149,8 +173,7 @@ func (h *Hub) Run(ctx context.Context) {
 			return
 
 		case req := <-h.registerCh:
-			ok := h.addClient(req.client)
-			req.reply <- ok
+			req.reply <- h.addClient(req.client)
 
 		case c := <-h.unregisterCh:
 			h.removeClient(c, CloseNormalClosure, "", true)
@@ -159,13 +182,19 @@ func (h *Hub) Run(ctx context.Context) {
 			switch msg.action {
 			case broadcastThenRemoveGuild:
 				h.fanoutGuild(msg.guildID, msg.frame)
-				h.removeGuildLocked(msg.guildID)
+				if removed := h.removeGuildLocked(msg.guildID); len(removed) > 0 {
+					h.notifyChannelsRemovedAsync(removed)
+				}
 			case unsubscribeThenBroadcast:
-				h.unsubscribeUserFromGuild(msg.userID, msg.guildID)
+				if removed := h.unsubscribeUserFromGuild(msg.userID, msg.guildID); len(removed) > 0 {
+					h.notifyChannelsRemovedAsync(removed)
+				}
 				h.fanoutGuild(msg.guildID, msg.frame)
 			case subscribeThenBroadcast:
-				h.subscribeUserToGuild(msg.userID, msg.guildID)
+				_, _ = h.subscribeUserToGuildWithStatus(msg.userID, msg.guildID)
 				h.fanoutGuild(msg.guildID, msg.frame)
+			case broadcastToUser:
+				h.fanoutUser(msg.userID, msg.frame)
 			default:
 				h.fanoutGuild(msg.guildID, msg.frame)
 			}
@@ -181,26 +210,40 @@ func (h *Hub) Run(ctx context.Context) {
 	}
 }
 
-// Register adds client to the hub, launches its socket pumps if backed by a connection, and dispatches READY.
+// Register adds client to the hub, activates dynamic Redis subscriptions, launches pumps, and dispatches READY.
 func (h *Hub) Register(client *Client) bool {
 	if client == nil {
 		return false
 	}
 	req := registerReq{
 		client: client,
-		reply:  make(chan bool, 1),
+		reply:  make(chan registerResult, 1),
 	}
 	select {
 	case h.registerCh <- req:
 	case <-h.done:
 		return false
 	}
+	var res registerResult
 	select {
-	case ok := <-req.reply:
-		return ok
+	case res = <-req.reply:
 	case <-h.done:
 		return false
 	}
+	if !res.ok {
+		return false
+	}
+	if len(res.addedChannels) > 0 {
+		h.notifyChannelsAdded(res.addedChannels)
+	}
+	if len(res.readyFrame) > 0 {
+		h.submitCmdSync(context.Background(), func() {
+			if _, ok := h.clients[client]; ok {
+				h.enqueue(client, res.readyFrame)
+			}
+		})
+	}
+	return true
 }
 
 // Unregister removes client from all hub maps and stops its pumps. Safe and idempotent if called repeatedly.
@@ -216,23 +259,50 @@ func (h *Hub) Unregister(client *Client) {
 
 // Subscribe dynamically adds all active sessions of userID to guildID's broadcast set (ADR-007).
 func (h *Hub) Subscribe(ctx context.Context, userID, guildID uuid.UUID) {
-	h.submitCmdSync(ctx, func() {
-		h.subscribeUserToGuild(userID, guildID)
+	var added bool
+	ok := h.submitCmdSync(ctx, func() {
+		added, _ = h.subscribeUserToGuildWithStatus(userID, guildID)
 	})
+	if ok && added {
+		h.notifyChannelsAdded([]string{guildPubSubPrefix + guildID.String()})
+	}
+}
+
+// EnsureUserGuildJoined subscribes userID to guildID when notified via user:{userID}, and delivers frame once if the guild was not yet locally subscribed.
+func (h *Hub) EnsureUserGuildJoined(ctx context.Context, userID, guildID uuid.UUID, frame []byte) {
+	var added bool
+	ok := h.submitCmdSync(ctx, func() {
+		added, _ = h.subscribeUserToGuildWithStatus(userID, guildID)
+	})
+	if !ok {
+		return
+	}
+	if added {
+		h.notifyChannelsAdded([]string{guildPubSubPrefix + guildID.String()})
+		h.BroadcastToUser(ctx, userID, frame)
+	}
 }
 
 // Unsubscribe dynamically removes all active sessions of userID from guildID's broadcast set (ADR-007).
 func (h *Hub) Unsubscribe(ctx context.Context, userID, guildID uuid.UUID) {
-	h.submitCmdSync(ctx, func() {
-		h.unsubscribeUserFromGuild(userID, guildID)
+	var removed []string
+	ok := h.submitCmdSync(ctx, func() {
+		removed = h.unsubscribeUserFromGuild(userID, guildID)
 	})
+	if ok && len(removed) > 0 {
+		h.notifyChannelsRemovedAsync(removed)
+	}
 }
 
 // RemoveGuild cleans up all client subscriptions when a guild is deleted.
 func (h *Hub) RemoveGuild(ctx context.Context, guildID uuid.UUID) {
-	h.submitCmdSync(ctx, func() {
-		h.removeGuildLocked(guildID)
+	var removed []string
+	ok := h.submitCmdSync(ctx, func() {
+		removed = h.removeGuildLocked(guildID)
 	})
+	if ok && len(removed) > 0 {
+		h.notifyChannelsRemovedAsync(removed)
+	}
 }
 
 // BroadcastToGuild enqueues frame for every client subscribed to guildID.
@@ -241,6 +311,18 @@ func (h *Hub) BroadcastToGuild(ctx context.Context, guildID uuid.UUID, frame []b
 		guildID: guildID,
 		frame:   frame,
 		action:  broadcastOnly,
+	})
+}
+
+// BroadcastToUser enqueues frame for every active session of userID.
+func (h *Hub) BroadcastToUser(ctx context.Context, userID uuid.UUID, frame []byte) bool {
+	if userID == uuid.Nil {
+		return false
+	}
+	return h.enqueueBroadcast(ctx, broadcastMsg{
+		userID: userID,
+		frame:  frame,
+		action: broadcastToUser,
 	})
 }
 
@@ -290,15 +372,16 @@ func (h *Hub) enqueueBroadcast(ctx context.Context, msg broadcastMsg) bool {
 	}
 }
 
-func (h *Hub) subscribeUserToGuild(userID, guildID uuid.UUID) {
+func (h *Hub) subscribeUserToGuildWithStatus(userID, guildID uuid.UUID) (addedChannel bool, hadGuildBefore bool) {
 	if userID == uuid.Nil || guildID == uuid.Nil {
-		return
+		return false, false
 	}
 	conns := h.users[userID]
 	if len(conns) == 0 {
-		return
+		return false, len(h.guilds[guildID]) > 0
 	}
 	guildSet, ok := h.guilds[guildID]
+	hadGuildBefore = ok && len(guildSet) > 0
 	if !ok {
 		guildSet = make(map[*Client]struct{}, len(conns))
 		h.guilds[guildID] = guildSet
@@ -307,15 +390,16 @@ func (h *Hub) subscribeUserToGuild(userID, guildID uuid.UUID) {
 		guildSet[c] = struct{}{}
 		c.guilds[guildID] = struct{}{}
 	}
+	return !hadGuildBefore && len(guildSet) > 0, hadGuildBefore
 }
 
-func (h *Hub) unsubscribeUserFromGuild(userID, guildID uuid.UUID) {
+func (h *Hub) unsubscribeUserFromGuild(userID, guildID uuid.UUID) []string {
 	if userID == uuid.Nil || guildID == uuid.Nil {
-		return
+		return nil
 	}
 	conns := h.users[userID]
 	if len(conns) == 0 {
-		return
+		return nil
 	}
 	guildSet := h.guilds[guildID]
 	for c := range conns {
@@ -326,18 +410,24 @@ func (h *Hub) unsubscribeUserFromGuild(userID, guildID uuid.UUID) {
 	}
 	if guildSet != nil && len(guildSet) == 0 {
 		delete(h.guilds, guildID)
+		return []string{guildPubSubPrefix + guildID.String()}
 	}
+	return nil
 }
 
-func (h *Hub) removeGuildLocked(guildID uuid.UUID) {
+func (h *Hub) removeGuildLocked(guildID uuid.UUID) []string {
 	if guildID == uuid.Nil {
-		return
+		return nil
 	}
-	guildSet := h.guilds[guildID]
+	guildSet, exists := h.guilds[guildID]
 	for c := range guildSet {
 		delete(c.guilds, guildID)
 	}
 	delete(h.guilds, guildID)
+	if exists {
+		return []string{guildPubSubPrefix + guildID.String()}
+	}
+	return nil
 }
 
 // SendToClient enqueues a frame for a single connected client.
@@ -421,6 +511,84 @@ func (h *Hub) dispatchHook(fn func()) {
 	}
 }
 
+func (h *Hub) notifyChannelsAdded(channels []string) {
+	if len(channels) == 0 {
+		return
+	}
+	h.hookMu.RLock()
+	fn := h.onChannelsAdded
+	h.hookMu.RUnlock()
+	if fn != nil {
+		fn(channels)
+	}
+}
+
+func (h *Hub) notifyChannelsRemovedAsync(channels []string) {
+	if len(channels) == 0 {
+		return
+	}
+	h.hookMu.RLock()
+	fn := h.onChannelsRemoved
+	h.hookMu.RUnlock()
+	if fn != nil {
+		copied := append([]string(nil), channels...)
+		h.dispatchHook(func() { fn(copied) })
+	}
+}
+
+// ActiveChannels returns a sorted snapshot of currently active Redis Pub/Sub channel names (guild:* and user:*).
+func (h *Hub) ActiveChannels() []string {
+	reply := make(chan []string, 1)
+	ok := h.submitCmdSync(context.Background(), func() {
+		out := make([]string, 0, len(h.guilds)+len(h.users))
+		for gid := range h.guilds {
+			out = append(out, guildPubSubPrefix+gid.String())
+		}
+		for uid := range h.users {
+			out = append(out, userPubSubPrefix+uid.String())
+		}
+		sort.Strings(out)
+		reply <- out
+	})
+	if !ok {
+		return nil
+	}
+	return <-reply
+}
+
+// FilterInactiveChannels returns the subset of channels currently having zero active subscribers in Hub.
+func (h *Hub) FilterInactiveChannels(ctx context.Context, channels []string) []string {
+	if h == nil || len(channels) == 0 {
+		return nil
+	}
+	reply := make(chan []string, 1)
+	ok := h.submitCmdSync(ctx, func() {
+		inactive := make([]string, 0, len(channels))
+		for _, ch := range channels {
+			if rawGuildID, isGuild := strings.CutPrefix(ch, guildPubSubPrefix); isGuild {
+				gid, err := uuid.Parse(rawGuildID)
+				if err != nil || len(h.guilds[gid]) == 0 {
+					inactive = append(inactive, ch)
+				}
+				continue
+			}
+			if rawUserID, isUser := strings.CutPrefix(ch, userPubSubPrefix); isUser {
+				uid, err := uuid.Parse(rawUserID)
+				if err != nil || len(h.users[uid]) == 0 {
+					inactive = append(inactive, ch)
+				}
+				continue
+			}
+			inactive = append(inactive, ch)
+		}
+		reply <- inactive
+	})
+	if !ok {
+		return nil
+	}
+	return <-reply
+}
+
 // Stats queries current hub map sizes safely through the actor goroutine.
 func (h *Hub) Stats() HubStats {
 	reply := make(chan HubStats, 1)
@@ -479,14 +647,18 @@ func (h *Hub) submitCmdSync(ctx context.Context, fn func()) bool {
 	}
 }
 
-func (h *Hub) addClient(c *Client) bool {
+func (h *Hub) addClient(c *Client) registerResult {
 	h.clients[c] = struct{}{}
+	addedChannels := make([]string, 0, len(c.initialGuilds)+1)
 
 	userSet, ok := h.users[c.userID]
 	wasOffline := !ok || len(userSet) == 0
 	if !ok {
 		userSet = make(map[*Client]struct{})
 		h.users[c.userID] = userSet
+	}
+	if wasOffline && c.userID != uuid.Nil {
+		addedChannels = append(addedChannels, userPubSubPrefix+c.userID.String())
 	}
 	userSet[c] = struct{}{}
 
@@ -504,9 +676,10 @@ func (h *Hub) addClient(c *Client) bool {
 		c.guilds[gid] = struct{}{}
 
 		guildSet, exists := h.guilds[gid]
-		if !exists {
+		if !exists || len(guildSet) == 0 {
 			guildSet = make(map[*Client]struct{})
 			h.guilds[gid] = guildSet
+			addedChannels = append(addedChannels, guildPubSubPrefix+gid.String())
 		}
 		guildSet[c] = struct{}{}
 	}
@@ -523,8 +696,8 @@ func (h *Hub) addClient(c *Client) bool {
 		GuildIDs:            guildList,
 		HeartbeatIntervalMs: h.heartbeatInterval.Milliseconds(),
 	})
-	if err == nil {
-		h.enqueue(c, readyFrame)
+	if err != nil {
+		readyFrame = nil
 	}
 
 	h.hookMu.RLock()
@@ -536,7 +709,11 @@ func (h *Hub) addClient(c *Client) bool {
 		h.dispatchHook(func() { onOnline(uid, guildsCopy) })
 	}
 
-	return true
+	return registerResult{
+		ok:            true,
+		addedChannels: addedChannels,
+		readyFrame:    readyFrame,
+	}
 }
 
 func (h *Hub) removeClient(c *Client, code int, reason string, emitOffline bool) {
@@ -547,12 +724,14 @@ func (h *Hub) removeClient(c *Client, code int, reason string, emitOffline bool)
 	delete(h.clients, c)
 
 	guildList := make([]uuid.UUID, 0, len(c.guilds))
+	removedChannels := make([]string, 0, len(c.guilds)+1)
 	for gid := range c.guilds {
 		guildList = append(guildList, gid)
 		if guildSet, ok := h.guilds[gid]; ok {
 			delete(guildSet, c)
 			if len(guildSet) == 0 {
 				delete(h.guilds, gid)
+				removedChannels = append(removedChannels, guildPubSubPrefix+gid.String())
 			}
 		}
 		delete(c.guilds, gid)
@@ -564,11 +743,18 @@ func (h *Hub) removeClient(c *Client, code int, reason string, emitOffline bool)
 		if len(userSet) == 0 {
 			delete(h.users, c.userID)
 			lastSessionClosed = true
+			if c.userID != uuid.Nil {
+				removedChannels = append(removedChannels, userPubSubPrefix+c.userID.String())
+			}
 		}
 	}
 
 	c.signalStop(code, reason)
 	close(c.send)
+
+	if emitOffline && len(removedChannels) > 0 {
+		h.notifyChannelsRemovedAsync(removedChannels)
+	}
 
 	h.hookMu.RLock()
 	onOffline := h.onUserOffline
@@ -582,6 +768,13 @@ func (h *Hub) removeClient(c *Client, code int, reason string, emitOffline bool)
 func (h *Hub) fanoutGuild(guildID uuid.UUID, frame []byte) {
 	guildSet := h.guilds[guildID]
 	for c := range guildSet {
+		h.enqueue(c, frame)
+	}
+}
+
+func (h *Hub) fanoutUser(userID uuid.UUID, frame []byte) {
+	userSet := h.users[userID]
+	for c := range userSet {
 		h.enqueue(c, frame)
 	}
 }

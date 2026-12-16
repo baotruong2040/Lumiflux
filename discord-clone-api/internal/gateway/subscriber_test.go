@@ -118,3 +118,89 @@ func TestSubscriberDispatch_OrderedGuildAndMemberActions(t *testing.T) {
 	stats := hub.Stats()
 	assert.Equal(t, 0, stats.Guilds)
 }
+
+func TestSubscriberDispatch_DMUserEventsAndDeduplication(t *testing.T) {
+	t.Cleanup(func() {
+		goleak.VerifyNone(t)
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	log := logger.NewWithWriter(io.Discard, "error")
+	hub := NewHub(25*time.Second, log)
+	hubDone := make(chan struct{})
+	go func() {
+		defer close(hubDone)
+		hub.Run(ctx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-hubDone
+	})
+
+	sub := NewSubscriber(nil, hub, log)
+	aliceID := idgen.MustUUIDv7()
+	bobID := idgen.MustUUIDv7()
+	charlieID := idgen.MustUUIDv7()
+
+	aliceClient := NewClient(hub, aliceID, nil, nil, ClientOptions{Logger: log})
+	bobClient := NewClient(hub, bobID, nil, nil, ClientOptions{Logger: log})
+	require.True(t, hub.Register(aliceClient))
+	require.True(t, hub.Register(bobClient))
+	_ = <-aliceClient.send
+	_ = <-bobClient.send
+
+	// 1. DM MESSAGE_CREATE delivered on user:{id} goes only to target user.
+	dmFrame, err := MarshalFrame(EventMessageCreate, map[string]any{
+		"id":      idgen.MustUUIDv7().String(),
+		"guildId": nil,
+		"content": "secret dm",
+	})
+	require.NoError(t, err)
+	sub.dispatchMessage(ctx, userChannelPrefix+aliceID.String(), dmFrame)
+
+	assert.Contains(t, string(<-aliceClient.send), `"secret dm"`)
+	select {
+	case unexpected := <-bobClient.send:
+		t.Fatalf("bob received alice DM event: %s", string(unexpected))
+	case <-time.After(30 * time.Millisecond):
+	}
+
+	// 2. Cross-instance GUILD_MEMBER_ADD delivered on user:{id} joins user once without duplicate fanout.
+	guildID := idgen.MustUUIDv7()
+	addFrame, err := MarshalFrame(EventGuildMemberAdd, map[string]any{
+		"guildId": guildID.String(),
+		"user": map[string]any{
+			"id":       charlieID.String(),
+			"username": "charlie",
+		},
+	})
+	require.NoError(t, err)
+
+	// Mismatched user ID on user:{alice} falls back to BroadcastToUser (no guild join).
+	sub.dispatchMessage(ctx, userChannelPrefix+aliceID.String(), addFrame)
+	assert.Contains(t, string(<-aliceClient.send), EventGuildMemberAdd)
+	assert.Equal(t, 0, hub.Stats().Guilds)
+
+	// Matching user ID triggers EnsureUserGuildJoined once and deduplicates repeat arrivals.
+	aliceJoinFrame, err := MarshalFrame(EventGuildMemberAdd, map[string]any{
+		"guildId": guildID.String(),
+		"user": map[string]any{
+			"id":       aliceID.String(),
+			"username": "alice",
+		},
+	})
+	require.NoError(t, err)
+
+	sub.dispatchMessage(ctx, userChannelPrefix+aliceID.String(), aliceJoinFrame)
+	assert.Contains(t, string(<-aliceClient.send), EventGuildMemberAdd)
+	assert.Equal(t, 1, hub.Stats().Guilds)
+
+	// Repeating the same event (e.g. from guild:{guildID} + user:{aliceID}) must not duplicate delivery.
+	sub.dispatchMessage(ctx, userChannelPrefix+aliceID.String(), aliceJoinFrame)
+	select {
+	case dup := <-aliceClient.send:
+		t.Fatalf("duplicate GUILD_MEMBER_ADD received: %s", string(dup))
+	case <-time.After(30 * time.Millisecond):
+	}
+}
+

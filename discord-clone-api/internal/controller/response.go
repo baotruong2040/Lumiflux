@@ -78,6 +78,8 @@ func mapSentinel(err error) (int, string, string) {
 		return http.StatusNotFound, "NOT_FOUND", "resource not found"
 	case errors.Is(err, domain.ErrConflict):
 		return http.StatusConflict, "CONFLICT", "resource already exists"
+	case errors.Is(err, domain.ErrPayloadTooLarge):
+		return http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "uploaded file exceeds maximum size limit"
 	case errors.Is(err, domain.ErrRateLimited):
 		return http.StatusTooManyRequests, "RATE_LIMITED", "too many requests"
 	default:

@@ -1,11 +1,13 @@
+import { useState } from 'react'
 import type { RefObject } from 'react'
-import type { Channel, Guild, GuildMember, GuildRole, User } from '../../../core/api'
+import type { Channel, DMChannel, Guild, GuildMember, GuildRole, User } from '../../../core/api'
 import { gatewayClient } from '../../../core/gateway'
 import type { GatewayConnectionStatus } from '../../../core/gateway'
 import { MessageComposer } from '../../chat/components/MessageComposer'
 import { MessageList } from '../../chat/components/MessageList'
 import '../../chat/components/ChatStyles.css'
 import { useChannelMessages } from '../../chat/hooks/useChannelMessages'
+import type { ChatMessage } from '../../chat/types'
 import { formatTypingText, useTypingStore } from '../../realtime/typingStore'
 import type { TypingEntry } from '../../realtime/typingStore'
 import { getInitials } from '../utils/workspaceHelpers'
@@ -17,6 +19,7 @@ import {
   PanelLeftIcon,
   PlusIcon,
   RefreshIcon,
+  SearchIcon,
   UserPlusIcon,
   UsersIcon,
 } from './Icons'
@@ -27,6 +30,12 @@ export interface ChatAreaProps {
   currentUser: User | null
   activeGuild: Guild | null
   activeChannel: Channel | null
+  isDmMode?: boolean
+  activeDm?: DMChannel | null
+  isLoadingDms?: boolean
+  dmsError?: boolean
+  onRetryDms?: () => void
+  onOpenStartDm?: () => void
   role: GuildRole | null
   members: GuildMember[]
   isLoadingGuilds: boolean
@@ -51,8 +60,13 @@ export interface ChatAreaProps {
   onOpenCreateServer: () => void
   onOpenJoinServer: () => void
   onOpenInvite: () => void
+  onOpenSearch: () => void
   onOpenCreateChannel: () => void
   onOpenEditChannel: (channel: Channel) => void
+  highlightMessageId?: string | null
+  onUpdateMemberRole?: (member: GuildMember, targetRole: GuildRole) => void
+  updatingRoleUserId?: string | null
+  roleUpdateError?: string | null
 }
 
 const ROLE_LABELS: Record<GuildRole, string> = {
@@ -65,6 +79,12 @@ export function ChatArea({
   currentUser,
   activeGuild,
   activeChannel,
+  isDmMode = false,
+  activeDm = null,
+  isLoadingDms = false,
+  dmsError = false,
+  onRetryDms,
+  onOpenStartDm,
   role,
   members,
   isLoadingGuilds,
@@ -89,11 +109,26 @@ export function ChatArea({
   onOpenCreateServer,
   onOpenJoinServer,
   onOpenInvite,
+  onOpenSearch,
   onOpenCreateChannel,
   onOpenEditChannel,
+  highlightMessageId,
+  onUpdateMemberRole,
+  updatingRoleUserId,
+  roleUpdateError,
 }: ChatAreaProps) {
   const canManageChannels = role === 'owner' || role === 'admin'
+  const isOwner = role === 'owner'
   const activeChannelId = activeChannel?.id ?? null
+  const [replyState, setReplyState] = useState<{
+    channelId: string
+    message: ChatMessage
+  } | null>(null)
+  const activeReplyTarget =
+    replyState && activeChannelId && replyState.channelId === activeChannelId
+      ? replyState.message
+      : null
+
   const chat = useChannelMessages(activeChannelId, currentUser)
   const typingEntries = useTypingStore((s) =>
     activeChannelId ? (s.byChannel[activeChannelId] ?? EMPTY_TYPING_ENTRIES) : EMPTY_TYPING_ENTRIES,
@@ -103,37 +138,83 @@ export function ChatArea({
   const offlineMembers = members.filter((m) => !m.online)
 
   function renderMemberItem(member: GuildMember) {
+    const canEditTargetRole =
+      isOwner &&
+      Boolean(onUpdateMemberRole) &&
+      Boolean(currentUser) &&
+      member.userId !== currentUser?.id
+    const isPendingRole = updatingRoleUserId === member.userId
+    const memberLabel = member.nickname || member.user.displayName
+
     return (
       <li
         key={member.userId}
-        className={`ws-member-item ${member.online ? '' : 'ws-member-item-offline'}`}
+        className={`ws-member-item-stack ${member.online ? '' : 'ws-member-item-offline'}`}
       >
-        <div className="ws-member-avatar">
-          {member.user.avatarUrl ? (
-            <img
-              src={member.user.avatarUrl}
-              alt={member.user.displayName}
-              width={34}
-              height={34}
-              className="ws-user-avatar-img"
+        <div className="ws-member-row">
+          <div className="ws-member-avatar">
+            {member.user.avatarUrl ? (
+              <img
+                src={member.user.avatarUrl}
+                alt={member.user.displayName}
+                width={34}
+                height={34}
+                className="ws-user-avatar-img"
+              />
+            ) : (
+              <span>{getInitials(member.user.displayName || member.user.username)}</span>
+            )}
+            <span
+              className={`ws-presence-dot ${
+                member.online ? 'ws-presence-online' : 'ws-presence-offline'
+              }`}
+              title={member.online ? 'Đang trực tuyến' : 'Ngoại tuyến'}
             />
-          ) : (
-            <span>{getInitials(member.user.displayName || member.user.username)}</span>
-          )}
-          <span
-            className={`ws-presence-dot ${
-              member.online ? 'ws-presence-online' : 'ws-presence-offline'
-            }`}
-            title={member.online ? 'Đang trực tuyến' : 'Ngoại tuyến'}
-          />
+          </div>
+          <div className="ws-member-info">
+            <span className="ws-member-name">{memberLabel}</span>
+            <span className="ws-member-username">@{member.user.username}</span>
+          </div>
+          <span className={`ws-role-badge ws-role-${member.role}`}>
+            {ROLE_LABELS[member.role]}
+          </span>
         </div>
-        <div className="ws-member-info">
-          <span className="ws-member-name">{member.nickname || member.user.displayName}</span>
-          <span className="ws-member-username">@{member.user.username}</span>
-        </div>
-        <span className={`ws-role-badge ws-role-${member.role}`}>
-          {ROLE_LABELS[member.role]}
-        </span>
+
+        {canEditTargetRole && (
+          <div className="ws-member-actions">
+            {member.role === 'member' ? (
+              <button
+                type="button"
+                className="ws-member-role-btn"
+                disabled={Boolean(updatingRoleUserId)}
+                onClick={() => onUpdateMemberRole?.(member, 'admin')}
+                aria-label={`Thăng ${memberLabel} lên Admin`}
+              >
+                {isPendingRole ? 'Đang lưu...' : 'Thăng Admin'}
+              </button>
+            ) : member.role === 'admin' ? (
+              <button
+                type="button"
+                className="ws-member-role-btn"
+                disabled={Boolean(updatingRoleUserId)}
+                onClick={() => onUpdateMemberRole?.(member, 'member')}
+                aria-label={`Hạ ${memberLabel} xuống Member`}
+              >
+                {isPendingRole ? 'Đang lưu...' : 'Hạ Member'}
+              </button>
+            ) : null}
+
+            <button
+              type="button"
+              className="ws-member-role-btn ws-member-role-btn-danger"
+              disabled={Boolean(updatingRoleUserId)}
+              onClick={() => onUpdateMemberRole?.(member, 'owner')}
+              aria-label={`Chuyển quyền Owner cho ${memberLabel}`}
+            >
+              Chuyển Owner
+            </button>
+          </div>
+        )}
       </li>
     )
   }
@@ -171,6 +252,11 @@ export function ChatArea({
 
     return (
       <div className="ws-member-groups">
+        {roleUpdateError && (
+          <p className="ws-member-role-error" role="alert">
+            {roleUpdateError}
+          </p>
+        )}
         {onlineMembers.length > 0 && (
           <section aria-label="Thành viên đang trực tuyến">
             <h3 className="ws-member-group-heading">
@@ -192,7 +278,7 @@ export function ChatArea({
     )
   }
 
-  if (!activeGuild) {
+  if (isDmMode && !activeDm) {
     return (
       <main id="main-content" tabIndex={-1} className="ws-chat-area ws-chat-empty-state-wrap">
         {isMobileNavViewport && (
@@ -204,7 +290,74 @@ export function ChatArea({
                 className="ws-mobile-nav-btn"
                 onClick={onToggleMobileNav}
                 aria-expanded={mobileNavOpen}
-                aria-label="Mở danh sách server và tài khoản"
+                aria-label="Mở danh sách tin nhắn trực tiếp"
+              >
+                <MenuIcon />
+                <span>Tin nhắn</span>
+              </button>
+              <span className="ws-chat-channel-title">Tin nhắn trực tiếp</span>
+            </div>
+          </header>
+        )}
+
+        <div className="ws-chat-empty-state">
+          <div className="ws-welcome-card">
+            {dmsError ? (
+              <>
+                <div className="ws-welcome-error-head">
+                  <AlertCircleIcon width={22} height={22} />
+                  <h1 className="ws-welcome-title">Không tải được tin nhắn trực tiếp</h1>
+                </div>
+                <p className="ws-welcome-desc">
+                  Đã xảy ra lỗi khi tải danh sách trò chuyện riêng tư của bạn. Vui lòng thử lại.
+                </p>
+                {onRetryDms && (
+                  <div className="ws-welcome-actions">
+                    <button type="button" className="ws-btn ws-btn-primary ws-btn-icon-text" onClick={onRetryDms}>
+                      <RefreshIcon />
+                      <span>Tải lại danh sách</span>
+                    </button>
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <h1 className="ws-welcome-title">
+                  {isLoadingDms ? 'Đang tải tin nhắn trực tiếp...' : 'Chưa có cuộc trò chuyện nào'}
+                </h1>
+                <p className="ws-welcome-desc">
+                  {isLoadingDms
+                    ? 'Đang đồng bộ danh sách cuộc trò chuyện 1-1 của bạn.'
+                    : 'Tìm một người bạn theo username để bắt đầu nhắn tin riêng tư ngay trong thời gian thực.'}
+                </p>
+                {!isLoadingDms && onOpenStartDm && (
+                  <div className="ws-welcome-actions">
+                    <button type="button" className="ws-btn ws-btn-primary" onClick={onOpenStartDm}>
+                      Bắt đầu cuộc trò chuyện
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      </main>
+    )
+  }
+
+  if (!isDmMode && !activeGuild) {
+    return (
+      <main id="main-content" tabIndex={-1} className="ws-chat-area ws-chat-empty-state-wrap">
+        {isMobileNavViewport && (
+          <header className="ws-chat-header">
+            <div className="ws-chat-header-left">
+              <button
+                ref={mobileNavTriggerRef}
+                type="button"
+                className="ws-mobile-nav-btn"
+                onClick={onToggleMobileNav}
+                aria-expanded={mobileNavOpen}
+                aria-label="Mở danh sách server và kênh"
               >
                 <MenuIcon />
                 <span>Kênh</span>
@@ -270,6 +423,14 @@ export function ChatArea({
           ? 'Ngoại tuyến'
           : null
 
+  const dmDisplayLabel = activeDm ? activeDm.peer.displayName || activeDm.peer.username : ''
+  const headerTitle = isDmMode
+    ? dmDisplayLabel
+    : activeChannel
+      ? activeChannel.name
+      : activeGuild?.name ?? 'Lumiflux'
+  const listGuildLabel = isDmMode ? dmDisplayLabel : activeGuild?.name ?? 'Lumiflux'
+
   return (
     <main id="main-content" tabIndex={-1} className="ws-chat-area">
       <header className="ws-chat-header">
@@ -281,10 +442,10 @@ export function ChatArea({
               className="ws-mobile-nav-btn"
               onClick={onToggleMobileNav}
               aria-expanded={mobileNavOpen}
-              aria-label="Mở danh sách server và kênh"
+              aria-label={isDmMode ? 'Mở danh sách tin nhắn trực tiếp' : 'Mở danh sách server và kênh'}
             >
               <MenuIcon />
-              <span>Kênh</span>
+              <span>{isDmMode ? 'Tin nhắn' : 'Kênh'}</span>
             </button>
           ) : (
             <button
@@ -292,24 +453,39 @@ export function ChatArea({
               className="ws-header-btn ws-header-icon-only"
               onClick={onToggleSidebar}
               aria-expanded={!sidebarCollapsed}
-              title={sidebarCollapsed ? 'Hiện thanh kênh' : 'Thu gọn thanh kênh'}
-              aria-label={sidebarCollapsed ? 'Hiện thanh kênh' : 'Thu gọn thanh kênh'}
+              title={sidebarCollapsed ? 'Hiện thanh bên' : 'Thu gọn thanh bên'}
+              aria-label={sidebarCollapsed ? 'Hiện thanh bên' : 'Thu gọn thanh bên'}
             >
               <PanelLeftIcon />
             </button>
           )}
 
-          <HashIcon className="ws-chat-header-hash" />
-          <h1 className="ws-chat-channel-title">
-            {activeChannel ? activeChannel.name : activeGuild.name}
-          </h1>
-          {activeChannel?.topic && (
+          {isDmMode ? (
+            <span className="ws-dm-header-at" aria-hidden="true">
+              @
+            </span>
+          ) : (
+            <HashIcon className="ws-chat-header-hash" />
+          )}
+
+          <h1 className="ws-chat-channel-title">{headerTitle}</h1>
+
+          {isDmMode && activeDm ? (
             <>
               <span className="ws-chat-topic-sep" aria-hidden="true" />
-              <p className="ws-chat-topic" title={activeChannel.topic}>
-                {activeChannel.topic}
+              <p className="ws-chat-topic" title={`@${activeDm.peer.username}`}>
+                @{activeDm.peer.username}
               </p>
             </>
+          ) : (
+            activeChannel?.topic && (
+              <>
+                <span className="ws-chat-topic-sep" aria-hidden="true" />
+                <p className="ws-chat-topic" title={activeChannel.topic}>
+                  {activeChannel.topic}
+                </p>
+              </>
+            )
           )}
         </div>
 
@@ -320,35 +496,53 @@ export function ChatArea({
             </span>
           )}
 
-          <button
-            type="button"
-            className="ws-header-btn"
-            onClick={onOpenInvite}
-            title="Tạo mã mời"
-            aria-label="Mời bạn bè"
-          >
-            <UserPlusIcon />
-            <span className="ws-header-btn-label">Mời bạn bè</span>
-          </button>
+          {!isDmMode && (
+            <>
+              <button
+                type="button"
+                className="ws-header-btn"
+                onClick={onOpenSearch}
+                title="Tìm kiếm tin nhắn (Ctrl+K)"
+                aria-label="Tìm kiếm tin nhắn"
+              >
+                <SearchIcon />
+                <span className="ws-header-btn-label">Tìm kiếm</span>
+              </button>
 
-          <button
-            ref={membersTriggerRef}
-            type="button"
-            className={`ws-header-btn ${isMembersVisible ? 'ws-header-btn-active' : ''}`}
-            onClick={onToggleMembers}
-            aria-pressed={isMembersVisible}
-            aria-expanded={isMembersVisible}
-            title="Ẩn hoặc hiện danh sách thành viên"
-            aria-label={`Thành viên (${members.length})`}
-          >
-            <UsersIcon />
-            <span className="ws-header-btn-label">Thành viên ({members.length})</span>
-          </button>
+              <button
+                type="button"
+                className="ws-header-btn"
+                onClick={onOpenInvite}
+                title="Tạo mã mời"
+                aria-label="Mời bạn bè"
+              >
+                <UserPlusIcon />
+                <span className="ws-header-btn-label">Mời bạn bè</span>
+              </button>
+
+              <button
+                ref={membersTriggerRef}
+                type="button"
+                className={`ws-header-btn ${isMembersVisible ? 'ws-header-btn-active' : ''}`}
+                onClick={onToggleMembers}
+                aria-pressed={isMembersVisible}
+                aria-expanded={isMembersVisible}
+                title="Ẩn hoặc hiện danh sách thành viên"
+                aria-label={`Thành viên (${members.length})`}
+              >
+                <UsersIcon />
+                <span className="ws-header-btn-label">Thành viên ({members.length})</span>
+              </button>
+            </>
+          )}
         </div>
       </header>
 
       <div className="ws-chat-body-split">
-        <section className="ws-chat-content" aria-label="Khung nội dung kênh">
+        <section
+          className="ws-chat-content"
+          aria-label={isDmMode ? 'Khung nội dung tin nhắn trực tiếp' : 'Khung nội dung kênh'}
+        >
           {!activeChannel ? (
             <div className="ws-channel-placeholder">
               <h2>Server chưa có kênh nào</h2>
@@ -372,7 +566,7 @@ export function ChatArea({
             <>
               <MessageList
                 key={activeChannel.id}
-                guildName={activeGuild.name}
+                guildName={listGuildLabel}
                 channel={activeChannel}
                 currentUser={currentUser}
                 role={role}
@@ -386,11 +580,18 @@ export function ChatArea({
                 onRetryLoad={chat.refetch}
                 onRetrySend={chat.retryMessage}
                 onDismissFailed={chat.dismissFailedMessage}
+                onReplyMessage={(msg) => {
+                  if (activeChannelId) {
+                    setReplyState({ channelId: activeChannelId, message: msg })
+                  }
+                }}
                 onEditMessage={chat.editMessage}
                 onDeleteMessage={chat.deleteMessage}
+                onToggleReaction={chat.toggleReaction}
                 isDeleting={chat.isDeleting}
                 onOpenEditChannel={onOpenEditChannel}
                 onFocusComposer={() => composerInputRef.current?.focus()}
+                highlightMessageId={highlightMessageId}
               />
 
               <div className="chat-typing-slot" aria-live="polite">
@@ -403,8 +604,12 @@ export function ChatArea({
 
               <MessageComposer
                 key={`composer-${activeChannel.id}`}
+                channelId={activeChannel.id}
                 channelName={activeChannel.name}
+                isDm={isDmMode}
                 inputRef={composerInputRef}
+                replyTarget={activeReplyTarget}
+                onCancelReply={() => setReplyState(null)}
                 onSendMessage={chat.sendMessage}
                 onTyping={() => {
                   gatewayClient.send({
@@ -417,14 +622,14 @@ export function ChatArea({
           )}
         </section>
 
-        {isMembersVisible && isWideDesktop && (
+        {!isDmMode && isMembersVisible && isWideDesktop && (
           <aside className="ws-member-panel" aria-label="Danh sách thành viên server">
             <h2 className="ws-member-heading">Thành viên ({members.length})</h2>
             {renderMemberContent()}
           </aside>
         )}
 
-        {isMembersVisible && !isWideDesktop && (
+        {!isDmMode && isMembersVisible && !isWideDesktop && (
           <>
             <div
               className="ws-drawer-backdrop"

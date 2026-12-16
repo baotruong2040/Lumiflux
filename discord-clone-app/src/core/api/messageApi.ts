@@ -2,6 +2,8 @@ import { httpClient } from './httpClient'
 import type {
   ListMessagesParams,
   Message,
+  MessageSearchResult,
+  SearchGuildMessagesParams,
   SendMessageRequest,
   UpdateMessageRequest,
 } from './types'
@@ -22,6 +24,23 @@ export const messageApi = {
     return httpClient.get<Message[]>(path)
   },
 
+  searchGuildMessages(
+    guildId: string,
+    params: SearchGuildMessagesParams,
+  ): Promise<MessageSearchResult[]> {
+    const query = new URLSearchParams()
+    query.set('q', params.q)
+    if (params.channelId) {
+      query.set('channelId', params.channelId)
+    }
+    if (params.limit !== undefined) {
+      query.set('limit', String(params.limit))
+    }
+    return httpClient.get<MessageSearchResult[]>(
+      `/api/v1/guilds/${guildId}/messages/search?${query.toString()}`,
+    )
+  },
+
   sendMessage(channelId: string, payload: SendMessageRequest): Promise<Message> {
     return httpClient.post<Message>(`/api/v1/channels/${channelId}/messages`, payload)
   },
@@ -39,5 +58,17 @@ export const messageApi = {
 
   deleteMessage(channelId: string, messageId: string): Promise<void> {
     return httpClient.delete<void>(`/api/v1/channels/${channelId}/messages/${messageId}`)
+  },
+
+  addReaction(channelId: string, messageId: string, emoji: string): Promise<void> {
+    return httpClient.put<void>(
+      `/api/v1/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}`,
+    )
+  },
+
+  removeReaction(channelId: string, messageId: string, emoji: string): Promise<void> {
+    return httpClient.delete<void>(
+      `/api/v1/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}`,
+    )
   },
 }

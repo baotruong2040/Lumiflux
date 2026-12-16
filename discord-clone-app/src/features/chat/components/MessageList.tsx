@@ -1,11 +1,25 @@
-import { useLayoutEffect, useRef, useState } from 'react'
-import type { CompositionEvent, KeyboardEvent } from 'react'
-import type { Channel, GuildRole, User } from '../../../core/api'
-import { AlertCircleIcon, EditIcon, HashIcon, RefreshIcon, TrashIcon } from '../../workspace/components/Icons'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { CompositionEvent, KeyboardEvent, MouseEvent as ReactMouseEvent } from 'react'
+import { getAttachmentContentUrl } from '../../../core/api'
+import type { Channel, GuildRole, MessageAttachment, User } from '../../../core/api'
+import {
+  AlertCircleIcon,
+  EditIcon,
+  HashIcon,
+  MessageCircleIcon,
+  RefreshIcon,
+  ReplyIcon,
+  SmileIcon,
+  TrashIcon,
+} from '../../workspace/components/Icons'
 import { ConfirmActionModal } from '../../workspace/components/WorkspaceModals'
 import { getInitials } from '../../workspace/utils/workspaceHelpers'
 import type { ChatMessage } from '../types'
 import { formatChatError, formatMessageTimestamp } from '../utils/messageHelpers'
+import { ImageLightbox } from './ImageLightbox'
+import { MarkdownContent } from './MarkdownContent'
+
+const REACTION_PRESETS = ['👍', '❤️', '😂', '🎉', '🔥', '👀', '✅', '🚀', '👏', '😮', '😢', '🙏'] as const
 
 export interface MessageListProps {
   guildName: string
@@ -22,17 +36,21 @@ export interface MessageListProps {
   onRetryLoad: () => Promise<unknown>
   onRetrySend: (msg: ChatMessage) => Promise<void>
   onDismissFailed: (idOrNonce: string) => void
+  onReplyMessage?: (msg: ChatMessage) => void
   onEditMessage: (messageId: string, content: string) => Promise<unknown>
   onDeleteMessage: (messageId: string) => Promise<void>
+  onToggleReaction?: (msg: ChatMessage, emoji: string) => Promise<void>
   isDeleting: boolean
   onOpenEditChannel: (channel: Channel) => void
   onFocusComposer?: () => void
+  highlightMessageId?: string | null
 }
 
 const GROUP_WINDOW_MS = 5 * 60 * 1000
 
 function canGroupWithPrevious(prev: ChatMessage | undefined, curr: ChatMessage): boolean {
   if (!prev) return false
+  if (curr.replyTo || curr.replyToId) return false
   if (prev.author.id !== curr.author.id) return false
   if (prev.optimisticStatus === 'failed' || curr.optimisticStatus === 'failed') return false
 
@@ -65,11 +83,14 @@ export function MessageList({
   onRetryLoad,
   onRetrySend,
   onDismissFailed,
+  onReplyMessage,
   onEditMessage,
   onDeleteMessage,
+  onToggleReaction,
   isDeleting,
   onOpenEditChannel,
   onFocusComposer,
+  highlightMessageId,
 }: MessageListProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null)
   const scrollSnapshotRef = useRef<{ scrollHeight: number; scrollTop: number } | null>(null)
@@ -78,14 +99,111 @@ export function MessageList({
   const lastTailIdRef = useRef<string | null>(null)
   const fetchingLockRef = useRef(false)
   const editComposingRef = useRef(false)
+  const highlightTimerRef = useRef<number | null>(null)
+  const pickerContainerRef = useRef<HTMLDivElement | null>(null)
 
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editDraft, setEditDraft] = useState('')
   const [editError, setEditError] = useState<string | null>(null)
   const [savingEdit, setSavingEdit] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<ChatMessage | null>(null)
+  const [jumpedMessageId, setJumpedMessageId] = useState<string | null>(null)
+  const [pickerState, setPickerState] = useState<{
+    messageId: string
+    placement: 'above' | 'below'
+  } | null>(null)
+  const [reactionPendingKey, setReactionPendingKey] = useState<string | null>(null)
+  const [reactionError, setReactionError] = useState<{
+    messageId: string
+    text: string
+  } | null>(null)
+  const [lightboxState, setLightboxState] = useState<{
+    attachments: MessageAttachment[]
+    index: number
+  } | null>(null)
 
   const canManageChannels = role === 'owner' || role === 'admin'
+  const activeHighlightId = jumpedMessageId ?? highlightMessageId ?? null
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current)
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!pickerState) return
+    const activeMessageId = pickerState.messageId
+    function onKeyDown(e: globalThis.KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setPickerState(null)
+      }
+    }
+    function onPointerDown(e: PointerEvent) {
+      const target = e.target
+      if (pickerContainerRef.current && target instanceof Node && pickerContainerRef.current.contains(target)) {
+        return
+      }
+      if (
+        target instanceof Element &&
+        target.closest(`[data-reaction-add-for="${activeMessageId}"]`)
+      ) {
+        return
+      }
+      setPickerState(null)
+    }
+    document.addEventListener('keydown', onKeyDown)
+    document.addEventListener('pointerdown', onPointerDown)
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+      document.removeEventListener('pointerdown', onPointerDown)
+    }
+  }, [pickerState])
+
+  function toggleEmojiPicker(messageId: string, event: ReactMouseEvent<HTMLButtonElement>) {
+    const triggerEl = event.currentTarget
+    setPickerState((prev) => {
+      if (prev?.messageId === messageId) return null
+      const rect = triggerEl.getBoundingClientRect()
+      const placement =
+        window.innerHeight - rect.bottom < 220 && rect.top > 200 ? 'above' : 'below'
+      return { messageId, placement }
+    })
+  }
+
+  async function handleReactionToggle(msg: ChatMessage, emoji: string) {
+    if (!onToggleReaction) return
+    const key = `${msg.id}:${emoji}`
+    if (reactionPendingKey === key) return
+    setPickerState(null)
+    setReactionError((prev) => (prev?.messageId === msg.id ? null : prev))
+    setReactionPendingKey(key)
+    try {
+      await onToggleReaction(msg, emoji)
+    } catch (err) {
+      setReactionError({
+        messageId: msg.id,
+        text: formatChatError(err),
+      })
+    } finally {
+      setReactionPendingKey((prev) => (prev === key ? null : prev))
+    }
+  }
+
+  useEffect(() => {
+    if (!highlightMessageId) return
+    const container = scrollContainerRef.current
+    if (!container) return
+    const target = container.querySelector<HTMLElement>(`[data-message-id="${highlightMessageId}"]`)
+    if (target) {
+      const reducedMotion =
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      target.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'center' })
+    }
+  }, [highlightMessageId, messages.length])
 
   useLayoutEffect(() => {
     const el = scrollContainerRef.current
@@ -114,6 +232,26 @@ export function MessageList({
       lastTailIdRef.current = latestId
     }
   }, [messages, currentUser])
+
+  function jumpToMessage(targetId: string) {
+    const container = scrollContainerRef.current
+    if (!container) return
+    const target = container.querySelector<HTMLElement>(`[data-message-id="${targetId}"]`)
+    if (!target) return
+
+    const reducedMotion =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    target.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'center' })
+    setJumpedMessageId(targetId)
+    if (highlightTimerRef.current !== null) {
+      window.clearTimeout(highlightTimerRef.current)
+    }
+    highlightTimerRef.current = window.setTimeout(() => {
+      setJumpedMessageId(null)
+      highlightTimerRef.current = null
+    }, 1800)
+  }
 
   function triggerLoadOlder() {
     const el = scrollContainerRef.current
@@ -202,13 +340,19 @@ export function MessageList({
     }
   }
 
+  const isDmChannel = channel.type === 2
+
   return (
     <>
       <div
         ref={scrollContainerRef}
         className="chat-list-scroll"
         onScroll={handleScroll}
-        aria-label={`Lịch sử tin nhắn kênh #${channel.name}`}
+        aria-label={
+          isDmChannel
+            ? `Lịch sử tin nhắn trực tiếp với ${channel.name}`
+            : `Lịch sử tin nhắn kênh #${channel.name}`
+        }
       >
         {hasNextPage && (
           <div className="chat-load-more-bar">
@@ -226,15 +370,25 @@ export function MessageList({
         {!hasNextPage && !isLoading && (
           <div className="ws-channel-hero chat-channel-hero">
             <div className="ws-channel-hero-icon">
-              <HashIcon width={28} height={28} />
+              {isDmChannel ? (
+                <MessageCircleIcon width={28} height={28} />
+              ) : (
+                <HashIcon width={28} height={28} />
+              )}
             </div>
-            <h2 className="ws-channel-hero-title">Chào mừng đến với #{channel.name}</h2>
+            <h2 className="ws-channel-hero-title">
+              {isDmChannel ? channel.name : `Chào mừng đến với #${channel.name}`}
+            </h2>
             <p className="ws-channel-hero-desc">
-              {channel.topic
+              {isDmChannel
                 ? channel.topic
-                : `Đây là điểm khởi đầu của kênh #${channel.name} thuộc server ${guildName}.`}
+                  ? `Đây là phần mở đầu cuộc trò chuyện trực tiếp với ${channel.name} (${channel.topic}).`
+                  : `Đây là phần mở đầu cuộc trò chuyện trực tiếp với ${channel.name}.`
+                : channel.topic
+                  ? channel.topic
+                  : `Đây là điểm khởi đầu của kênh #${channel.name} thuộc server ${guildName}.`}
             </p>
-            {canManageChannels && (
+            {!isDmChannel && canManageChannels && (
               <button
                 type="button"
                 className="ws-inline-link-btn"
@@ -281,8 +435,9 @@ export function MessageList({
         ) : messages.length === 0 ? (
           <div className="chat-empty-state">
             <p className="chat-empty-hint">
-              Chưa có tin nhắn nào trong #{channel.name}. Nội dung trao đổi của kênh sẽ hiển thị tại
-              đây.
+              {channel.type === 2
+                ? `Đây là phần mở đầu cuộc trò chuyện trực tiếp với ${channel.name}. Nội dung trao đổi riêng tư sẽ hiển thị tại đây.`
+                : `Chưa có tin nhắn nào trong #${channel.name}. Nội dung trao đổi của kênh sẽ hiển thị tại đây.`}
             </p>
             {onFocusComposer && (
               <button
@@ -299,17 +454,33 @@ export function MessageList({
             {messages.map((msg, idx) => {
               const isAuthor = currentUser?.id === msg.author.id
               const isOptimistic = Boolean(msg.optimisticStatus)
+              const canReact = Boolean(onToggleReaction) && !isOptimistic
+              const canReply = Boolean(onReplyMessage) && !isOptimistic
               const canEdit = isAuthor && !isOptimistic
-              const canDelete = (isAuthor || canManageChannels) && !isOptimistic
+              const canDelete = (isAuthor || (channel.type !== 2 && canManageChannels)) && !isOptimistic
               const isEditingThis = editingId === msg.id
+              const isPickerOpen = pickerState?.messageId === msg.id
               const isGrouped = canGroupWithPrevious(messages[idx - 1], msg)
+              const isHighlighted = activeHighlightId === msg.id
+
+              const statusSuffix = (
+                <>
+                  {isGrouped && msg.editedAt && (
+                    <span className="chat-edited-tag"> (đã chỉnh sửa)</span>
+                  )}
+                  {isGrouped && msg.optimisticStatus === 'sending' && (
+                    <span className="chat-sending-tag"> · Đang gửi...</span>
+                  )}
+                </>
+              )
 
               return (
                 <li
                   key={msg.id}
+                  data-message-id={msg.id}
                   className={`chat-message-item ${
                     isGrouped ? 'chat-message-grouped' : ''
-                  } ${
+                  } ${isHighlighted ? 'chat-msg-highlight' : ''} ${
                     msg.optimisticStatus === 'sending'
                       ? 'chat-message-pending'
                       : msg.optimisticStatus === 'failed'
@@ -338,6 +509,32 @@ export function MessageList({
                   )}
 
                   <div className="chat-message-body">
+                    {(msg.replyTo || msg.replyToId) && (
+                      <div className="chat-reply-row">
+                        {msg.replyTo && !msg.replyTo.deleted ? (
+                          <button
+                            type="button"
+                            className="chat-reply-quote"
+                            onClick={() => jumpToMessage(msg.replyTo!.id)}
+                            aria-label={`Đi tới tin nhắn gốc của ${msg.replyTo.displayName || msg.replyTo.authorUsername}`}
+                          >
+                            <ReplyIcon width={13} height={13} />
+                            <span className="chat-reply-quote-author">
+                              @{msg.replyTo.authorUsername}
+                            </span>
+                            <span className="chat-reply-quote-snippet">
+                              {msg.replyTo.content || 'Đính kèm'}
+                            </span>
+                          </button>
+                        ) : (
+                          <span className="chat-reply-deleted">
+                            <ReplyIcon width={13} height={13} />
+                            <span>Tin nhắn gốc đã bị xóa</span>
+                          </span>
+                        )}
+                      </div>
+                    )}
+
                     {!isGrouped && (
                       <div className="chat-message-meta">
                         <span className="chat-message-author">{msg.author.displayName}</span>
@@ -396,15 +593,54 @@ export function MessageList({
                         </div>
                       </div>
                     ) : (
-                      <p className="chat-message-text">
-                        {msg.content}
-                        {isGrouped && msg.editedAt && (
-                          <span className="chat-edited-tag"> (đã chỉnh sửa)</span>
-                        )}
-                        {isGrouped && msg.optimisticStatus === 'sending' && (
-                          <span className="chat-sending-tag"> · Đang gửi...</span>
-                        )}
-                      </p>
+                      <MarkdownContent
+                        content={msg.content}
+                        suffix={
+                          isGrouped && (msg.editedAt || msg.optimisticStatus === 'sending')
+                            ? statusSuffix
+                            : undefined
+                        }
+                      />
+                    )}
+
+                    {msg.attachments && msg.attachments.length > 0 && (
+                      <div
+                        className={`chat-attachments-grid ${
+                          msg.attachments.length === 1
+                            ? 'chat-attachments-single'
+                            : 'chat-attachments-multi'
+                        }`}
+                      >
+                        {msg.attachments.map((att, attIdx) => {
+                          const w = att.width && att.width > 0 ? att.width : 16
+                          const h = att.height && att.height > 0 ? att.height : 9
+                          return (
+                            <button
+                              key={att.id}
+                              type="button"
+                              className="chat-attachment-thumb"
+                              style={{ aspectRatio: `${w} / ${h}` }}
+                              onClick={() =>
+                                setLightboxState({
+                                  attachments: msg.attachments ?? [],
+                                  index: attIdx,
+                                })
+                              }
+                              aria-label={`Xem ảnh ${att.filename}`}
+                            >
+                              <img
+                                src={getAttachmentContentUrl(att)}
+                                alt={att.filename}
+                                width={att.width ?? undefined}
+                                height={att.height ?? undefined}
+                                loading="lazy"
+                                decoding="async"
+                                className="chat-attachment-img"
+                              />
+                            </button>
+                          )
+                        })}
+                      </div>
                     )}
 
                     {msg.optimisticStatus === 'failed' && (
@@ -428,10 +664,120 @@ export function MessageList({
                         </div>
                       </div>
                     )}
+                    {msg.reactions && msg.reactions.length > 0 && (
+                      <div
+                        className="chat-reaction-bar"
+                        role="group"
+                        aria-label="Biểu cảm trên tin nhắn"
+                      >
+                        {msg.reactions.map((r) => {
+                          const isPending = reactionPendingKey === `${msg.id}:${r.emoji}`
+                          return (
+                            <button
+                              key={r.emoji}
+                              type="button"
+                              className={`chat-reaction-chip ${r.me ? 'chat-reaction-chip-me' : ''}`}
+                              aria-pressed={r.me}
+                              disabled={!canReact || isPending}
+                              onClick={() => void handleReactionToggle(msg, r.emoji)}
+                              aria-label={`${r.emoji} (${r.count})${r.me ? ', đã chọn' : ''}`}
+                            >
+                              <span className="chat-reaction-emoji" aria-hidden="true">
+                                {r.emoji}
+                              </span>
+                              <span className="chat-reaction-count">{r.count}</span>
+                            </button>
+                          )
+                        })}
+                        {canReact && (
+                          <button
+                            type="button"
+                            className="chat-reaction-add-btn"
+                            data-reaction-add-for={msg.id}
+                            onClick={(e) => toggleEmojiPicker(msg.id, e)}
+                            aria-label="Thêm biểu cảm"
+                            aria-expanded={isPickerOpen}
+                            title="Thêm biểu cảm"
+                          >
+                            <SmileIcon width={14} height={14} />
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {reactionError?.messageId === msg.id && (
+                      <p className="chat-reaction-error" role="alert">
+                        {reactionError.text}
+                      </p>
+                    )}
                   </div>
 
-                  {(canEdit || canDelete) && !isEditingThis && (
-                    <div className="chat-message-toolbar">
+                  {(canReact || canReply || canEdit || canDelete) && !isEditingThis && (
+                    <div
+                      className={`chat-message-toolbar ${
+                        isPickerOpen ? 'chat-message-toolbar-open' : ''
+                      }`}
+                    >
+                      {canReact && (
+                        <div
+                          className="chat-emoji-anchor"
+                          ref={isPickerOpen ? pickerContainerRef : undefined}
+                        >
+                          <button
+                            type="button"
+                            className="ws-channel-icon-btn"
+                            onClick={(e) => toggleEmojiPicker(msg.id, e)}
+                            title="Thêm biểu cảm"
+                            aria-label="Thêm biểu cảm"
+                            aria-expanded={isPickerOpen}
+                            aria-haspopup="dialog"
+                          >
+                            <SmileIcon />
+                          </button>
+
+                          {isPickerOpen && (
+                            <div
+                              className={`chat-emoji-popover ${
+                                pickerState?.placement === 'above'
+                                  ? 'chat-emoji-popover-above'
+                                  : ''
+                              }`}
+                              role="dialog"
+                              aria-label="Chọn biểu cảm"
+                            >
+                              {REACTION_PRESETS.map((emoji) => {
+                                const isPending = reactionPendingKey === `${msg.id}:${emoji}`
+                                return (
+                                  <button
+                                    key={emoji}
+                                    type="button"
+                                    className="chat-emoji-btn"
+                                    disabled={isPending}
+                                    onClick={() => void handleReactionToggle(msg, emoji)}
+                                    aria-label={`Thả biểu cảm ${emoji}`}
+                                  >
+                                    {emoji}
+                                  </button>
+                                )
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                      {canReply && (
+                        <button
+                          type="button"
+                          className="ws-channel-icon-btn"
+                          onClick={() => {
+                            onReplyMessage?.(msg)
+                            onFocusComposer?.()
+                          }}
+                          title="Trả lời tin nhắn"
+                          aria-label="Trả lời tin nhắn"
+                        >
+                          <ReplyIcon />
+                        </button>
+                      )}
                       {canEdit && (
                         <button
                           type="button"
@@ -480,6 +826,14 @@ export function MessageList({
           }
         }}
       />
+
+      {lightboxState && (
+        <ImageLightbox
+          attachments={lightboxState.attachments}
+          initialIndex={lightboxState.index}
+          onClose={() => setLightboxState(null)}
+        />
+      )}
     </>
   )
 }

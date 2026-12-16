@@ -37,6 +37,7 @@ export interface ChannelSidebarProps {
   onOpenEditServer: () => void
   onOpenLeaveServer: () => void
   onOpenDeleteServer: () => void
+  onOpenSettings: () => void
   onLogout: () => void
   onCloseMobileNav?: () => void
 }
@@ -58,6 +59,7 @@ export function ChannelSidebar({
   onOpenEditServer,
   onOpenLeaveServer,
   onOpenDeleteServer,
+  onOpenSettings,
   onLogout,
   onCloseMobileNav,
 }: ChannelSidebarProps) {
@@ -67,8 +69,9 @@ export function ChannelSidebar({
   const menuListRef = useRef<HTMLDivElement | null>(null)
 
   const theme = useThemeStore((s) => s.theme)
+  const customTheme = useThemeStore((s) => s.customTheme)
   const toggleTheme = useThemeStore((s) => s.toggleTheme)
-  const isLight = theme === 'lumiflux-light'
+  const isLight = theme === 'lumiflux-light' || (theme === 'custom' && customTheme?.base === 'light')
 
   const menuOpen = Boolean(activeGuild && menuGuildId === activeGuild.id)
   const canManageChannels = role === 'owner' || role === 'admin'
@@ -361,6 +364,16 @@ export function ChannelSidebar({
         </div>
 
         <div className="ws-user-controls">
+          <button
+            type="button"
+            className="ws-user-icon-btn"
+            onClick={onOpenSettings}
+            title="Cài đặt ứng dụng"
+            aria-label="Cài đặt ứng dụng"
+          >
+            <SettingsIcon />
+          </button>
+
           <button
             type="button"
             className="ws-user-icon-btn"

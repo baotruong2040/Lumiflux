@@ -1,10 +1,13 @@
 import type { Guild } from '../../../core/api'
 import { getInitials } from '../utils/workspaceHelpers'
-import { InviteCodeIcon, PlusIcon } from './Icons'
+import { InviteCodeIcon, MessageCircleIcon, PlusIcon } from './Icons'
 
 export interface ServerBarProps {
   guilds: Guild[]
   activeGuildId: string | null
+  isDmMode: boolean
+  dmUnreadCount: number
+  onSelectDms: () => void
   onSelectGuild: (guildId: string) => void
   onOpenCreateServer: () => void
   onOpenJoinServer: () => void
@@ -13,22 +16,49 @@ export interface ServerBarProps {
 export function ServerBar({
   guilds,
   activeGuildId,
+  isDmMode,
+  dmUnreadCount,
+  onSelectDms,
   onSelectGuild,
   onOpenCreateServer,
   onOpenJoinServer,
 }: ServerBarProps) {
+  const unreadLabel = dmUnreadCount > 99 ? '99+' : String(dmUnreadCount)
+
   return (
-    <nav className="ws-server-bar" aria-label="Danh sách server">
-      <div className="ws-server-brand" title="Lumiflux" aria-hidden="true">
-        <span className="ws-server-brand-beam" />
-        <span>LF</span>
+    <nav className="ws-server-bar" aria-label="Danh sách server và tin nhắn trực tiếp">
+      <div className="ws-server-item">
+        <span
+          className={`ws-server-pill ${isDmMode ? 'ws-server-pill-active' : ''}`}
+          aria-hidden="true"
+        />
+        <button
+          type="button"
+          className={`ws-server-btn ws-dm-nav-btn ${isDmMode ? 'ws-server-btn-active' : ''}`}
+          onClick={onSelectDms}
+          title="Tin nhắn trực tiếp (DM)"
+          aria-label={
+            dmUnreadCount > 0
+              ? `Tin nhắn trực tiếp, ${dmUnreadCount} tin nhắn chưa đọc`
+              : 'Tin nhắn trực tiếp'
+          }
+          aria-current={isDmMode ? 'page' : undefined}
+          aria-pressed={isDmMode}
+        >
+          <MessageCircleIcon width={20} height={20} />
+          {dmUnreadCount > 0 && (
+            <span className="ws-dm-unread-badge" aria-hidden="true">
+              {unreadLabel}
+            </span>
+          )}
+        </button>
       </div>
 
       <div className="ws-server-divider" role="separator" />
 
       <div className="ws-server-list">
         {guilds.map((guild) => {
-          const isActive = guild.id === activeGuildId
+          const isActive = !isDmMode && guild.id === activeGuildId
           return (
             <div key={guild.id} className="ws-server-item">
               <span
