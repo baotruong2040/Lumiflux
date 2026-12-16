@@ -1,0 +1,610 @@
+/* Voice channels, docked connection bar, and Voice Stage layout */
+
+.ws-voice-section-gap {
+  margin-top: 12px;
+}
+
+.ws-voice-channel-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ws-voice-count-badge {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background-color: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid var(--border-subtle);
+}
+
+.ws-voice-row-connected .ws-channel-hash {
+  color: var(--status-success);
+}
+
+.ws-voice-occupants {
+  list-style: none;
+  margin: 2px 0 4px 20px;
+  padding: 0 0 0 8px;
+  border-left: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ws-voice-occupant {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+  padding: 3px 6px;
+  border-radius: var(--radius-xs);
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.ws-voice-occupant-main {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ws-voice-occupant-avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 10px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+}
+
+.ws-voice-occupant-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ws-voice-speaking-ring {
+  outline: 2px solid var(--status-success);
+  outline-offset: 2px;
+}
+
+.ws-voice-occupant-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.ws-voice-occupant-speaking .ws-voice-occupant-name {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.ws-voice-occupant-flags {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--status-danger-text);
+  flex-shrink: 0;
+}
+
+/* Docked voice connection bar above user panel */
+.ws-voice-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 10px;
+  background-color: var(--bg-secondary-alt);
+  border-top: 1px solid var(--border-strong);
+  flex-shrink: 0;
+}
+
+.ws-voice-bar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ws-voice-bar-link {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  padding: 2px 4px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  text-align: left;
+  transition: background-color 120ms ease;
+}
+
+.ws-voice-bar-link:hover {
+  background-color: var(--bg-modifier-hover);
+}
+
+.ws-voice-bar-status {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--status-success);
+  line-height: 1.2;
+}
+
+.ws-voice-bar-status-warn {
+  color: var(--status-warning);
+}
+
+.ws-voice-bar-channel {
+  width: 100%;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-voice-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ws-voice-ctrl-btn {
+  flex: 1;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  background-color: var(--bg-secondary);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.ws-voice-ctrl-btn:hover:not(:disabled) {
+  background-color: var(--bg-modifier-hover);
+  color: var(--text-primary);
+}
+
+.ws-voice-ctrl-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ws-voice-ctrl-btn-active {
+  background-color: var(--status-danger-bg);
+  color: var(--status-danger-text);
+  border-color: var(--status-danger-border);
+}
+
+.ws-voice-ctrl-btn-danger {
+  background-color: var(--status-danger);
+  color: var(--brand-text);
+  border-color: var(--status-danger);
+}
+
+.ws-voice-ctrl-btn-danger:hover:not(:disabled) {
+  background-color: var(--status-danger-hover);
+  color: var(--brand-text);
+}
+
+/* Main Voice Stage inside ChatArea */
+.ws-voice-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 18px 20px;
+  gap: 16px;
+  overflow-y: auto;
+  background-color: var(--bg-primary);
+}
+
+.ws-voice-stage-top {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ws-voice-stage-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  background-color: var(--bg-secondary);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.ws-voice-stage-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ws-voice-stage-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background-color: var(--bg-tertiary);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+}
+
+.ws-voice-stage-pill-live {
+  background-color: var(--status-success-bg);
+  color: var(--status-success);
+  border-color: var(--status-success);
+}
+
+.ws-voice-stage-pill-listen {
+  background-color: var(--status-danger-bg);
+  color: var(--status-danger-text);
+  border-color: var(--status-danger-border);
+}
+
+.ws-voice-device-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ws-voice-device-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.ws-voice-device-select {
+  min-height: 36px;
+  max-width: 240px;
+  padding: 6px 10px;
+  border: 1px solid var(--input-border);
+  border-radius: var(--radius-xs);
+  background-color: var(--input-bg);
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.ws-voice-empty {
+  flex: 1;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 12px;
+  padding: 28px 20px;
+  background-color: var(--bg-secondary);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+}
+
+.ws-voice-empty h2 {
+  margin: 0;
+  font-size: 18px;
+  color: var(--text-primary);
+}
+
+.ws-voice-empty p {
+  margin: 0;
+  max-width: 46ch;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.ws-voice-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 14px;
+  align-content: start;
+}
+
+.ws-voice-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px;
+  background-color: var(--bg-secondary);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  min-width: 0;
+  transition: border-color 120ms ease;
+}
+
+.ws-voice-card-speaking {
+  border-color: var(--status-success);
+}
+
+.ws-voice-card-body {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.ws-voice-card-avatar {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background-color: var(--bg-tertiary);
+  color: var(--text-primary);
+  font-size: 17px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+}
+
+.ws-voice-card-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ws-voice-card-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ws-voice-card-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-voice-card-handle {
+  font-size: 12px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-voice-card-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.ws-voice-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background-color: var(--bg-tertiary);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+}
+
+.ws-voice-badge-muted {
+  background-color: var(--status-danger-bg);
+  color: var(--status-danger-text);
+  border-color: var(--status-danger-border);
+}
+
+.ws-voice-badge-connected {
+  background-color: var(--status-success-bg);
+  color: var(--status-success);
+  border-color: var(--status-success);
+}
+
+.ws-voice-volume-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.ws-voice-volume-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  min-width: 38px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.ws-voice-volume-slider {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent-beam);
+  cursor: pointer;
+}
+
+.ws-voice-stage-dock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 12px 14px;
+  background-color: var(--bg-secondary);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+}
+
+.ws-voice-stage-action-btn {
+  min-height: 40px;
+  padding: 8px 16px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.ws-voice-stage-action-btn:hover:not(:disabled) {
+  background-color: var(--bg-modifier-hover);
+}
+
+.ws-voice-stage-action-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ws-voice-stage-action-primary {
+  background-color: var(--brand-primary);
+  color: var(--brand-text);
+  border-color: var(--brand-primary);
+}
+
+.ws-voice-stage-action-primary:hover:not(:disabled) {
+  background-color: var(--brand-hover);
+}
+
+.ws-voice-stage-action-muted {
+  background-color: var(--status-danger-bg);
+  color: var(--status-danger-text);
+  border-color: var(--status-danger-border);
+}
+
+.ws-voice-stage-action-danger {
+  background-color: var(--status-danger);
+  color: var(--brand-text);
+  border-color: var(--status-danger);
+}
+
+.ws-voice-stage-action-danger:hover:not(:disabled) {
+  background-color: var(--status-danger-hover);
+}
+
+/* Channel Type radio pills inside ChannelFormModal */
+.ws-channel-type-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ws-channel-type-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-height: 54px;
+  padding: 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  background-color: var(--bg-secondary);
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: left;
+}
+
+.ws-channel-type-option-active {
+  border-color: var(--accent-beam);
+  background-color: var(--bg-modifier-active);
+}
+
+.ws-channel-type-title {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.ws-channel-type-desc {
+  display: block;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.ws-voice-ctrl-btn:focus-visible,
+.ws-voice-bar-link:focus-visible,
+.ws-voice-stage-action-btn:focus-visible,
+.ws-voice-device-select:focus-visible,
+.ws-channel-type-option:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
+}
+
+@media (max-width: 768px) {
+  .ws-voice-stage {
+    padding: 12px;
+    gap: 12px;
+  }
+
+  .ws-voice-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ws-voice-ctrl-btn,
+  .ws-voice-bar-link,
+  .ws-voice-stage-action-btn,
+  .ws-voice-device-select {
+    min-height: 44px;
+  }
+
+  .ws-voice-ctrl-btn {
+    min-width: 44px;
+  }
+
+  .ws-voice-stage-dock {
+    justify-content: stretch;
+  }
+
+  .ws-voice-stage-action-btn {
+    flex: 1 1 140px;
+  }
+}
