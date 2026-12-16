@@ -15,8 +15,9 @@ import (
 
 // SendMessageInput carries validated inputs for creating a new message.
 type SendMessageInput struct {
-	Content string
-	Nonce   *string
+	Content   string
+	Nonce     *string
+	ReplyToID *uuid.UUID
 }
 
 // ListMessagesInput specifies cursor pagination parameters for listing channel messages.
@@ -90,7 +91,7 @@ func (s *MessageService) ListMessages(
 	return s.messages.ListByChannel(ctx, channelID, input.Before, limit)
 }
 
-// SendMessage creates a message after checking membership, content/nonce validation, and user rate limit.
+// SendMessage creates a message after checking membership, content/nonce/reply validation, and user rate limit.
 func (s *MessageService) SendMessage(
 	ctx context.Context,
 	userID, channelID uuid.UUID,
@@ -111,6 +112,22 @@ func (s *MessageService) SendMessage(
 	nonce, err := validateNonce(input.Nonce)
 	if err != nil {
 		return nil, err
+	}
+
+	var replyToID *uuid.UUID
+	if input.ReplyToID != nil {
+		if *input.ReplyToID == uuid.Nil {
+			return nil, domain.NewError(domain.ErrValidation, "VALIDATION_ERROR", "replyToId must be a valid UUID")
+		}
+		parent, parentErr := s.messages.GetByID(ctx, *input.ReplyToID)
+		if parentErr != nil {
+			return nil, domain.NewError(domain.ErrNotFound, "REPLY_TARGET_NOT_FOUND", "reply target message not found")
+		}
+		if parent.ChannelID != channelID {
+			return nil, domain.NewError(domain.ErrValidation, "INVALID_REPLY_TARGET", "reply target must belong to the same channel")
+		}
+		idCopy := *input.ReplyToID
+		replyToID = &idCopy
 	}
 
 	if s.rateLimiter != nil && s.rateLimit > 0 {
@@ -134,6 +151,7 @@ func (s *MessageService) SendMessage(
 		AuthorID:  userID,
 		Content:   content,
 		Nonce:     nonce,
+		ReplyToID: replyToID,
 	})
 	if err != nil {
 		return nil, err

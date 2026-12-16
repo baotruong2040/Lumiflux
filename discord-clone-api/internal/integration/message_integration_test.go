@@ -255,3 +255,54 @@ func TestIntegration_TC_MSG_04_RateLimit30Per10s(t *testing.T) {
 	require.NoError(t, env.pool.QueryRow(context.Background(), `SELECT COUNT(*) FROM messages WHERE channel_id = $1 AND deleted_at IS NULL`, ch.ID).Scan(&count))
 	assert.Equal(t, 30, count)
 }
+
+func TestIntegration_MessageReplies(t *testing.T) {
+	env := setupIntegrationEnv(t)
+	owner := env.registerUser(t, "rep_int_owner")
+	ownerHdr := map[string]string{"Authorization": "Bearer " + owner.AccessToken}
+	guild, ch1 := createGuildWithGeneralChannel(t, env, ownerHdr, "Reply Integration Guild")
+	env.trackRedisKey("rl:" + owner.User.ID.String() + ":msg")
+
+	rec := env.do(t, http.MethodPost, "/api/v1/guilds/"+guild.ID.String()+"/channels", dto.CreateChannelRequest{Name: "second"}, ownerHdr, "")
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var ch2 dto.ChannelResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ch2))
+
+	rec = env.do(t, http.MethodPost, "/api/v1/channels/"+ch1.ID.String()+"/messages", dto.SendMessageRequest{Content: "Parent message"}, ownerHdr, "")
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var parent dto.MessageResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &parent))
+
+	// Valid reply
+	rec = env.do(t, http.MethodPost, "/api/v1/channels/"+ch1.ID.String()+"/messages", dto.SendMessageRequest{
+		Content:   "Child reply",
+		ReplyToID: &parent.ID,
+	}, ownerHdr, "")
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var reply dto.MessageResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &reply))
+	require.NotNil(t, reply.ReplyToID)
+	assert.Equal(t, parent.ID, *reply.ReplyToID)
+	require.NotNil(t, reply.ReplyTo)
+	assert.Equal(t, "Parent message", reply.ReplyTo.Content)
+	assert.False(t, reply.ReplyTo.Deleted)
+
+	// Cross-channel reply fails -> 400
+	rec = env.do(t, http.MethodPost, "/api/v1/channels/"+ch2.ID.String()+"/messages", dto.SendMessageRequest{
+		Content:   "Invalid cross-channel reply",
+		ReplyToID: &parent.ID,
+	}, ownerHdr, "")
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+
+	// Soft-deleting parent updates replyTo.deleted in GET /messages
+	require.Equal(t, http.StatusNoContent, env.do(t, http.MethodDelete, "/api/v1/channels/"+ch1.ID.String()+"/messages/"+parent.ID.String(), nil, ownerHdr, "").Code)
+
+	rec = env.do(t, http.MethodGet, "/api/v1/channels/"+ch1.ID.String()+"/messages", nil, ownerHdr, "")
+	require.Equal(t, http.StatusOK, rec.Code)
+	var list []dto.MessageResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &list))
+	require.Len(t, list, 1)
+	require.NotNil(t, list[0].ReplyTo)
+	assert.True(t, list[0].ReplyTo.Deleted)
+	assert.Equal(t, "", list[0].ReplyTo.Content)
+}

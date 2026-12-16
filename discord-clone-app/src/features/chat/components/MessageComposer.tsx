@@ -1,11 +1,20 @@
 import { useRef, useState } from 'react'
 import type { ChangeEvent, CompositionEvent, KeyboardEvent, RefObject } from 'react'
-import { AlertCircleIcon, SendIcon } from '../../workspace/components/Icons'
+import {
+  AlertCircleIcon,
+  CloseIcon,
+  ReplyIcon,
+  SendIcon,
+} from '../../workspace/components/Icons'
+import type { SendMessageOptions } from '../hooks/useChannelMessages'
+import type { ChatMessage } from '../types'
 
 export interface MessageComposerProps {
   channelName: string
   inputRef?: RefObject<HTMLTextAreaElement | null>
-  onSendMessage: (content: string) => Promise<void>
+  replyTarget?: ChatMessage | null
+  onCancelReply?: () => void
+  onSendMessage: (content: string, options?: SendMessageOptions) => Promise<void>
   onTyping?: () => void
 }
 
@@ -15,6 +24,8 @@ const TYPING_THROTTLE_MS = 2500
 export function MessageComposer({
   channelName,
   inputRef,
+  replyTarget,
+  onCancelReply,
   onSendMessage,
   onTyping,
 }: MessageComposerProps) {
@@ -75,15 +86,19 @@ export function MessageComposer({
       return
     }
 
+    const activeReply = replyTarget ?? null
     setValidationError(null)
     lastTypingSentRef.current = 0
     setText('')
+    if (activeReply) {
+      onCancelReply?.()
+    }
     if (localTextareaRef.current) {
       localTextareaRef.current.style.height = 'auto'
     }
 
     try {
-      await onSendMessage(trimmed)
+      await onSendMessage(trimmed, activeReply ? { replyTarget: activeReply } : undefined)
     } catch {
       // Failed optimistic state is surfaced inline in MessageList with Retry/Dismiss controls.
     } finally {
@@ -92,6 +107,11 @@ export function MessageComposer({
   }
 
   function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === 'Escape' && replyTarget) {
+      e.preventDefault()
+      onCancelReply?.()
+      return
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       if (isComposingRef.current || e.nativeEvent.isComposing || e.keyCode === 229) {
         return
@@ -107,6 +127,27 @@ export function MessageComposer({
         <div className="chat-composer-error" role="alert">
           <AlertCircleIcon />
           <span>{validationError}</span>
+        </div>
+      )}
+
+      {replyTarget && (
+        <div className="chat-reply-banner" role="status" aria-live="polite">
+          <div className="chat-reply-banner-meta">
+            <ReplyIcon width={14} height={14} />
+            <span>
+              Đang trả lời <strong>@{replyTarget.author.username}</strong>:{' '}
+              <span className="chat-reply-banner-preview">{replyTarget.content}</span>
+            </span>
+          </div>
+          <button
+            type="button"
+            className="chat-reply-banner-close"
+            onClick={() => onCancelReply?.()}
+            aria-label="Hủy trả lời tin nhắn"
+            title="Hủy trả lời (Esc)"
+          >
+            <CloseIcon width={15} height={15} />
+          </button>
         </div>
       )}
 
@@ -144,8 +185,8 @@ export function MessageComposer({
       </div>
 
       <p className="chat-composer-hint">
-        Nhấn <kbd>Enter</kbd> để gửi, <kbd>Shift + Enter</kbd> để xuống dòng (hỗ trợ gõ tiếng Việt
-        Telex/VNI).
+        Nhấn <kbd>Enter</kbd> để gửi, <kbd>Shift + Enter</kbd> để xuống dòng, hỗ trợ Markdown
+        (**đậm**, `code`, ```khối mã```).
       </p>
     </div>
   )

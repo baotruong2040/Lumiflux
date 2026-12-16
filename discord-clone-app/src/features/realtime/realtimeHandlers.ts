@@ -26,6 +26,8 @@ export function applyGatewayEventToCache(
         author: event.d.author,
         content: event.d.content,
         nonce: event.d.nonce,
+        replyToId: event.d.replyToId ?? null,
+        replyTo: event.d.replyTo ?? null,
         editedAt: event.d.editedAt,
         createdAt: event.d.createdAt,
       }

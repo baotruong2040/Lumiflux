@@ -110,12 +110,23 @@ export interface MessageAuthor {
   avatarUrl: string | null
 }
 
+export interface MessageReplyRef {
+  id: string
+  authorId: string
+  authorUsername: string
+  displayName: string
+  content: string
+  deleted: boolean
+}
+
 export interface Message {
   id: string
   channelId: string
   author: MessageAuthor
   content: string
   nonce: string | null
+  replyToId?: string | null
+  replyTo?: MessageReplyRef | null
   editedAt: string | null
   createdAt: string
 }
@@ -128,6 +139,7 @@ export interface ListMessagesParams {
 export interface SendMessageRequest {
   content: string
   nonce?: string
+  replyToId?: string | null
 }
 
 export interface UpdateMessageRequest {

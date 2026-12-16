@@ -42,6 +42,18 @@ func (r *stubMessageRepo) Create(_ context.Context, msg *domain.Message) (*domai
 		DisplayName: u.DisplayName,
 		AvatarURL:   u.AvatarURL,
 	}
+	if msg.ReplyToID != nil {
+		if parent, ok := r.messages[*msg.ReplyToID]; ok {
+			stored.ReplyTo = &domain.MessageReplyRef{
+				ID:             parent.ID,
+				AuthorID:       parent.AuthorID,
+				AuthorUsername: parent.Author.Username,
+				DisplayName:    parent.Author.DisplayName,
+				Content:        parent.Content,
+				Deleted:        parent.DeletedAt != nil,
+			}
+		}
+	}
 	r.messages[stored.ID] = stored
 	cp := stored
 	return &cp, nil
@@ -298,4 +310,63 @@ func TestMessageService_ListEditAndDeleteRBAC(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 	assert.Len(t, pub.updated, 1)
 	assert.Len(t, pub.deleted, 2)
+}
+
+func TestMessageService_Replies(t *testing.T) {
+	ctx := context.Background()
+	guilds := newStubGuildRepo()
+	channels := newStubChannelRepo()
+	guildSvc := NewGuildService(guilds, nil, nil, nil)
+	channelSvc := NewChannelService(guilds, channels, nil)
+
+	ownerID, _ := idgen.NewUUIDv7()
+	memberID, _ := idgen.NewUUIDv7()
+	guilds.seedUser(ownerID, "rep_owner")
+	guilds.seedUser(memberID, "rep_member")
+
+	guild, err := guildSvc.CreateGuild(ctx, ownerID, CreateGuildInput{Name: "Reply Guild"})
+	require.NoError(t, err)
+
+	var ch1ID uuid.UUID
+	for _, ch := range guilds.channels[guild.ID] {
+		channels.channels[ch.ID] = ch
+		ch1ID = ch.ID
+	}
+	ch2, err := channelSvc.CreateChannel(ctx, ownerID, guild.ID, CreateChannelInput{Name: "other"})
+	require.NoError(t, err)
+	guilds.members[guild.ID][memberID] = domain.GuildMember{GuildID: guild.ID, UserID: memberID, Role: domain.RoleMember}
+
+	msgRepo := newStubMessageRepo(guilds.users)
+	pub := &recordingMessagePublisher{}
+	svc := NewMessageService(guilds, channels, msgRepo, newStubRateLimiter(), pub, 30, 10*time.Second)
+
+	parent, err := svc.SendMessage(ctx, ownerID, ch1ID, SendMessageInput{Content: "Original message"})
+	require.NoError(t, err)
+
+	// Valid reply in same channel
+	reply, err := svc.SendMessage(ctx, memberID, ch1ID, SendMessageInput{
+		Content:   "Reply content",
+		ReplyToID: &parent.ID,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, reply.ReplyToID)
+	assert.Equal(t, parent.ID, *reply.ReplyToID)
+	require.NotNil(t, reply.ReplyTo)
+	assert.Equal(t, "Original message", reply.ReplyTo.Content)
+	assert.Equal(t, "rep_owner", reply.ReplyTo.AuthorUsername)
+
+	// Cross-channel reply rejected
+	_, err = svc.SendMessage(ctx, memberID, ch2.ID, SendMessageInput{
+		Content:   "Cross channel",
+		ReplyToID: &parent.ID,
+	})
+	assert.ErrorIs(t, err, domain.ErrValidation)
+
+	// Non-existent parent rejected
+	missingID, _ := idgen.NewUUIDv7()
+	_, err = svc.SendMessage(ctx, memberID, ch1ID, SendMessageInput{
+		Content:   "Missing parent",
+		ReplyToID: &missingID,
+	})
+	assert.ErrorIs(t, err, domain.ErrNotFound)
 }

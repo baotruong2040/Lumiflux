@@ -88,8 +88,9 @@ func (ctrl *MessageController) Send(c *gin.Context) {
 	}
 
 	msg, err := ctrl.messages.SendMessage(c.Request.Context(), userID, channelID, service.SendMessageInput{
-		Content: req.Content,
-		Nonce:   req.Nonce,
+		Content:   req.Content,
+		Nonce:     req.Nonce,
+		ReplyToID: req.ReplyToID,
 	})
 	if err != nil {
 		WriteError(c, err)

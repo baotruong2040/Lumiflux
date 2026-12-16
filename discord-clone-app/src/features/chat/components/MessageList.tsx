@@ -1,11 +1,19 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CompositionEvent, KeyboardEvent } from 'react'
 import type { Channel, GuildRole, User } from '../../../core/api'
-import { AlertCircleIcon, EditIcon, HashIcon, RefreshIcon, TrashIcon } from '../../workspace/components/Icons'
+import {
+  AlertCircleIcon,
+  EditIcon,
+  HashIcon,
+  RefreshIcon,
+  ReplyIcon,
+  TrashIcon,
+} from '../../workspace/components/Icons'
 import { ConfirmActionModal } from '../../workspace/components/WorkspaceModals'
 import { getInitials } from '../../workspace/utils/workspaceHelpers'
 import type { ChatMessage } from '../types'
 import { formatChatError, formatMessageTimestamp } from '../utils/messageHelpers'
+import { MarkdownContent } from './MarkdownContent'
 
 export interface MessageListProps {
   guildName: string
@@ -22,17 +30,20 @@ export interface MessageListProps {
   onRetryLoad: () => Promise<unknown>
   onRetrySend: (msg: ChatMessage) => Promise<void>
   onDismissFailed: (idOrNonce: string) => void
+  onReplyMessage?: (msg: ChatMessage) => void
   onEditMessage: (messageId: string, content: string) => Promise<unknown>
   onDeleteMessage: (messageId: string) => Promise<void>
   isDeleting: boolean
   onOpenEditChannel: (channel: Channel) => void
   onFocusComposer?: () => void
+  highlightMessageId?: string | null
 }
 
 const GROUP_WINDOW_MS = 5 * 60 * 1000
 
 function canGroupWithPrevious(prev: ChatMessage | undefined, curr: ChatMessage): boolean {
   if (!prev) return false
+  if (curr.replyTo || curr.replyToId) return false
   if (prev.author.id !== curr.author.id) return false
   if (prev.optimisticStatus === 'failed' || curr.optimisticStatus === 'failed') return false
 
@@ -65,11 +76,13 @@ export function MessageList({
   onRetryLoad,
   onRetrySend,
   onDismissFailed,
+  onReplyMessage,
   onEditMessage,
   onDeleteMessage,
   isDeleting,
   onOpenEditChannel,
   onFocusComposer,
+  highlightMessageId,
 }: MessageListProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null)
   const scrollSnapshotRef = useRef<{ scrollHeight: number; scrollTop: number } | null>(null)
@@ -78,14 +91,38 @@ export function MessageList({
   const lastTailIdRef = useRef<string | null>(null)
   const fetchingLockRef = useRef(false)
   const editComposingRef = useRef(false)
+  const highlightTimerRef = useRef<number | null>(null)
 
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editDraft, setEditDraft] = useState('')
   const [editError, setEditError] = useState<string | null>(null)
   const [savingEdit, setSavingEdit] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<ChatMessage | null>(null)
+  const [jumpedMessageId, setJumpedMessageId] = useState<string | null>(null)
 
   const canManageChannels = role === 'owner' || role === 'admin'
+  const activeHighlightId = jumpedMessageId ?? highlightMessageId ?? null
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current)
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!highlightMessageId) return
+    const container = scrollContainerRef.current
+    if (!container) return
+    const target = container.querySelector<HTMLElement>(`[data-message-id="${highlightMessageId}"]`)
+    if (target) {
+      const reducedMotion =
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      target.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'center' })
+    }
+  }, [highlightMessageId, messages.length])
 
   useLayoutEffect(() => {
     const el = scrollContainerRef.current
@@ -114,6 +151,26 @@ export function MessageList({
       lastTailIdRef.current = latestId
     }
   }, [messages, currentUser])
+
+  function jumpToMessage(targetId: string) {
+    const container = scrollContainerRef.current
+    if (!container) return
+    const target = container.querySelector<HTMLElement>(`[data-message-id="${targetId}"]`)
+    if (!target) return
+
+    const reducedMotion =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    target.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'center' })
+    setJumpedMessageId(targetId)
+    if (highlightTimerRef.current !== null) {
+      window.clearTimeout(highlightTimerRef.current)
+    }
+    highlightTimerRef.current = window.setTimeout(() => {
+      setJumpedMessageId(null)
+      highlightTimerRef.current = null
+    }, 1800)
+  }
 
   function triggerLoadOlder() {
     const el = scrollContainerRef.current
@@ -299,17 +356,31 @@ export function MessageList({
             {messages.map((msg, idx) => {
               const isAuthor = currentUser?.id === msg.author.id
               const isOptimistic = Boolean(msg.optimisticStatus)
+              const canReply = Boolean(onReplyMessage) && !isOptimistic
               const canEdit = isAuthor && !isOptimistic
               const canDelete = (isAuthor || canManageChannels) && !isOptimistic
               const isEditingThis = editingId === msg.id
               const isGrouped = canGroupWithPrevious(messages[idx - 1], msg)
+              const isHighlighted = activeHighlightId === msg.id
+
+              const statusSuffix = (
+                <>
+                  {isGrouped && msg.editedAt && (
+                    <span className="chat-edited-tag"> (đã chỉnh sửa)</span>
+                  )}
+                  {isGrouped && msg.optimisticStatus === 'sending' && (
+                    <span className="chat-sending-tag"> · Đang gửi...</span>
+                  )}
+                </>
+              )
 
               return (
                 <li
                   key={msg.id}
+                  data-message-id={msg.id}
                   className={`chat-message-item ${
                     isGrouped ? 'chat-message-grouped' : ''
-                  } ${
+                  } ${isHighlighted ? 'chat-msg-highlight' : ''} ${
                     msg.optimisticStatus === 'sending'
                       ? 'chat-message-pending'
                       : msg.optimisticStatus === 'failed'
@@ -338,6 +409,32 @@ export function MessageList({
                   )}
 
                   <div className="chat-message-body">
+                    {(msg.replyTo || msg.replyToId) && (
+                      <div className="chat-reply-row">
+                        {msg.replyTo && !msg.replyTo.deleted ? (
+                          <button
+                            type="button"
+                            className="chat-reply-quote"
+                            onClick={() => jumpToMessage(msg.replyTo!.id)}
+                            aria-label={`Đi tới tin nhắn gốc của ${msg.replyTo.displayName || msg.replyTo.authorUsername}`}
+                          >
+                            <ReplyIcon width={13} height={13} />
+                            <span className="chat-reply-quote-author">
+                              @{msg.replyTo.authorUsername}
+                            </span>
+                            <span className="chat-reply-quote-snippet">
+                              {msg.replyTo.content || 'Đính kèm'}
+                            </span>
+                          </button>
+                        ) : (
+                          <span className="chat-reply-deleted">
+                            <ReplyIcon width={13} height={13} />
+                            <span>Tin nhắn gốc đã bị xóa</span>
+                          </span>
+                        )}
+                      </div>
+                    )}
+
                     {!isGrouped && (
                       <div className="chat-message-meta">
                         <span className="chat-message-author">{msg.author.displayName}</span>
@@ -396,15 +493,14 @@ export function MessageList({
                         </div>
                       </div>
                     ) : (
-                      <p className="chat-message-text">
-                        {msg.content}
-                        {isGrouped && msg.editedAt && (
-                          <span className="chat-edited-tag"> (đã chỉnh sửa)</span>
-                        )}
-                        {isGrouped && msg.optimisticStatus === 'sending' && (
-                          <span className="chat-sending-tag"> · Đang gửi...</span>
-                        )}
-                      </p>
+                      <MarkdownContent
+                        content={msg.content}
+                        suffix={
+                          isGrouped && (msg.editedAt || msg.optimisticStatus === 'sending')
+                            ? statusSuffix
+                            : undefined
+                        }
+                      />
                     )}
 
                     {msg.optimisticStatus === 'failed' && (
@@ -430,8 +526,22 @@ export function MessageList({
                     )}
                   </div>
 
-                  {(canEdit || canDelete) && !isEditingThis && (
+                  {(canReply || canEdit || canDelete) && !isEditingThis && (
                     <div className="chat-message-toolbar">
+                      {canReply && (
+                        <button
+                          type="button"
+                          className="ws-channel-icon-btn"
+                          onClick={() => {
+                            onReplyMessage?.(msg)
+                            onFocusComposer?.()
+                          }}
+                          title="Trả lời tin nhắn"
+                          aria-label="Trả lời tin nhắn"
+                        >
+                          <ReplyIcon />
+                        </button>
+                      )}
                       {canEdit && (
                         <button
                           type="button"

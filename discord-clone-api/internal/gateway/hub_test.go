@@ -292,7 +292,12 @@ func TestHub_TC_HUB_01_SlowConsumer4002(t *testing.T) {
 		}
 	}()
 
-	// READY already uses 1 slot out of 256, so 256 broadcasts overflow on slot 257.
+	// Wait for fastClient goroutine to start and consume READY so its 256-slot buffer won't falsely overflow under CPU load.
+	require.Eventually(t, func() bool {
+		return fastReceived.Load() == 1
+	}, 2*time.Second, time.Millisecond)
+
+	// READY already uses 1 slot out of 256 on slowClient, so 256 broadcasts overflow slowClient on slot 257.
 	payload, err := MarshalFrame(EventMessageCreate, map[string]string{"seq": "test"})
 	require.NoError(t, err)
 	for range SendBufferSize {

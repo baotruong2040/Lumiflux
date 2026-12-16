@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/truong/discord-clone-api/internal/domain"
 )
+
+const replyPreviewMaxRunes = 160
 
 // MessageRepository implements domain.MessageRepository using PostgreSQL via pgxpool.
 type MessageRepository struct {
@@ -21,21 +24,24 @@ func NewMessageRepository(pool *pgxpool.Pool) *MessageRepository {
 	return &MessageRepository{pool: pool}
 }
 
-// Create inserts a message and returns the persisted record joined with its author profile.
+// Create inserts a message and returns the persisted record joined with author and reply summary.
 func (r *MessageRepository) Create(ctx context.Context, msg *domain.Message) (*domain.Message, error) {
 	const query = `
 		WITH inserted AS (
-			INSERT INTO messages (id, channel_id, author_id, content)
-			VALUES ($1, $2, $3, $4)
-			RETURNING id, channel_id, author_id, content, edited_at, deleted_at, created_at
+			INSERT INTO messages (id, channel_id, author_id, content, reply_to_id)
+			VALUES ($1, $2, $3, $4, $5)
+			RETURNING id, channel_id, author_id, content, reply_to_id, edited_at, deleted_at, created_at
 		)
 		SELECT
-			i.id, i.channel_id, i.author_id, i.content, i.edited_at, i.deleted_at, i.created_at,
-			u.id, u.username, u.display_name, u.avatar_url
+			i.id, i.channel_id, i.author_id, i.content, i.reply_to_id, i.edited_at, i.deleted_at, i.created_at,
+			u.id, u.username, u.display_name, u.avatar_url,
+			rm.id, rm.author_id, ru.username, ru.display_name, rm.content, rm.deleted_at
 		FROM inserted i
-		INNER JOIN users u ON u.id = i.author_id`
+		INNER JOIN users u ON u.id = i.author_id
+		LEFT JOIN messages rm ON rm.id = i.reply_to_id
+		LEFT JOIN users ru ON ru.id = rm.author_id`
 
-	created, err := r.scanMessage(r.pool.QueryRow(ctx, query, msg.ID, msg.ChannelID, msg.AuthorID, msg.Content))
+	created, err := r.scanMessage(r.pool.QueryRow(ctx, query, msg.ID, msg.ChannelID, msg.AuthorID, msg.Content, msg.ReplyToID))
 	if err != nil {
 		return nil, fmt.Errorf("insert message: %w", err)
 	}
@@ -58,10 +64,13 @@ func (r *MessageRepository) ListByChannel(
 	if before != nil {
 		const queryWithCursor = `
 			SELECT
-				m.id, m.channel_id, m.author_id, m.content, m.edited_at, m.deleted_at, m.created_at,
-				u.id, u.username, u.display_name, u.avatar_url
+				m.id, m.channel_id, m.author_id, m.content, m.reply_to_id, m.edited_at, m.deleted_at, m.created_at,
+				u.id, u.username, u.display_name, u.avatar_url,
+				rm.id, rm.author_id, ru.username, ru.display_name, rm.content, rm.deleted_at
 			FROM messages m
 			INNER JOIN users u ON u.id = m.author_id
+			LEFT JOIN messages rm ON rm.id = m.reply_to_id
+			LEFT JOIN users ru ON ru.id = rm.author_id
 			WHERE m.channel_id = $1 AND m.id < $2 AND m.deleted_at IS NULL
 			ORDER BY m.id DESC
 			LIMIT $3`
@@ -69,10 +78,13 @@ func (r *MessageRepository) ListByChannel(
 	} else {
 		const queryFirstPage = `
 			SELECT
-				m.id, m.channel_id, m.author_id, m.content, m.edited_at, m.deleted_at, m.created_at,
-				u.id, u.username, u.display_name, u.avatar_url
+				m.id, m.channel_id, m.author_id, m.content, m.reply_to_id, m.edited_at, m.deleted_at, m.created_at,
+				u.id, u.username, u.display_name, u.avatar_url,
+				rm.id, rm.author_id, ru.username, ru.display_name, rm.content, rm.deleted_at
 			FROM messages m
 			INNER JOIN users u ON u.id = m.author_id
+			LEFT JOIN messages rm ON rm.id = m.reply_to_id
+			LEFT JOIN users ru ON ru.id = rm.author_id
 			WHERE m.channel_id = $1 AND m.deleted_at IS NULL
 			ORDER BY m.id DESC
 			LIMIT $2`
@@ -97,14 +109,17 @@ func (r *MessageRepository) ListByChannel(
 	return messages, nil
 }
 
-// GetByID returns an active (non-deleted) message joined with its author profile.
+// GetByID returns an active (non-deleted) message joined with its author and reply summary.
 func (r *MessageRepository) GetByID(ctx context.Context, messageID uuid.UUID) (*domain.Message, error) {
 	const query = `
 		SELECT
-			m.id, m.channel_id, m.author_id, m.content, m.edited_at, m.deleted_at, m.created_at,
-			u.id, u.username, u.display_name, u.avatar_url
+			m.id, m.channel_id, m.author_id, m.content, m.reply_to_id, m.edited_at, m.deleted_at, m.created_at,
+			u.id, u.username, u.display_name, u.avatar_url,
+			rm.id, rm.author_id, ru.username, ru.display_name, rm.content, rm.deleted_at
 		FROM messages m
 		INNER JOIN users u ON u.id = m.author_id
+		LEFT JOIN messages rm ON rm.id = m.reply_to_id
+		LEFT JOIN users ru ON ru.id = rm.author_id
 		WHERE m.id = $1 AND m.deleted_at IS NULL`
 
 	msg, err := r.scanMessage(r.pool.QueryRow(ctx, query, messageID))
@@ -124,13 +139,16 @@ func (r *MessageRepository) UpdateContent(ctx context.Context, messageID uuid.UU
 			UPDATE messages
 			SET content = $1, edited_at = now()
 			WHERE id = $2 AND deleted_at IS NULL
-			RETURNING id, channel_id, author_id, content, edited_at, deleted_at, created_at
+			RETURNING id, channel_id, author_id, content, reply_to_id, edited_at, deleted_at, created_at
 		)
 		SELECT
-			up.id, up.channel_id, up.author_id, up.content, up.edited_at, up.deleted_at, up.created_at,
-			u.id, u.username, u.display_name, u.avatar_url
+			up.id, up.channel_id, up.author_id, up.content, up.reply_to_id, up.edited_at, up.deleted_at, up.created_at,
+			u.id, u.username, u.display_name, u.avatar_url,
+			rm.id, rm.author_id, ru.username, ru.display_name, rm.content, rm.deleted_at
 		FROM updated up
-		INNER JOIN users u ON u.id = up.author_id`
+		INNER JOIN users u ON u.id = up.author_id
+		LEFT JOIN messages rm ON rm.id = up.reply_to_id
+		LEFT JOIN users ru ON ru.id = rm.author_id`
 
 	msg, err := r.scanMessage(r.pool.QueryRow(ctx, query, content, messageID))
 	if err != nil {
@@ -160,13 +178,30 @@ type rowScanner interface {
 	Scan(dest ...any) error
 }
 
+func truncateReplyPreview(content string, maxRunes int) string {
+	runes := []rune(content)
+	if len(runes) <= maxRunes {
+		return content
+	}
+	return string(runes[:maxRunes]) + "..."
+}
+
 func (r *MessageRepository) scanMessage(row rowScanner) (*domain.Message, error) {
-	var m domain.Message
+	var (
+		m                domain.Message
+		replyMsgID       *uuid.UUID
+		replyAuthorID    *uuid.UUID
+		replyUsername    *string
+		replyDisplayName *string
+		replyContent     *string
+		replyDeletedAt   *time.Time
+	)
 	err := row.Scan(
 		&m.ID,
 		&m.ChannelID,
 		&m.AuthorID,
 		&m.Content,
+		&m.ReplyToID,
 		&m.EditedAt,
 		&m.DeletedAt,
 		&m.CreatedAt,
@@ -174,9 +209,36 @@ func (r *MessageRepository) scanMessage(row rowScanner) (*domain.Message, error)
 		&m.Author.Username,
 		&m.Author.DisplayName,
 		&m.Author.AvatarURL,
+		&replyMsgID,
+		&replyAuthorID,
+		&replyUsername,
+		&replyDisplayName,
+		&replyContent,
+		&replyDeletedAt,
 	)
 	if err != nil {
 		return nil, err
 	}
+
+	if replyMsgID != nil {
+		ref := &domain.MessageReplyRef{
+			ID:      *replyMsgID,
+			Deleted: replyDeletedAt != nil,
+		}
+		if replyAuthorID != nil {
+			ref.AuthorID = *replyAuthorID
+		}
+		if replyUsername != nil {
+			ref.AuthorUsername = *replyUsername
+		}
+		if replyDisplayName != nil {
+			ref.DisplayName = *replyDisplayName
+		}
+		if !ref.Deleted && replyContent != nil {
+			ref.Content = truncateReplyPreview(*replyContent, replyPreviewMaxRunes)
+		}
+		m.ReplyTo = ref
+	}
+
 	return &m, nil
 }

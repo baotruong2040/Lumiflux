@@ -15,7 +15,17 @@ type MessageAuthor struct {
 	AvatarURL   *string
 }
 
-// Message represents a text message posted inside a guild channel.
+// MessageReplyRef holds summary fields of a referenced parent message.
+type MessageReplyRef struct {
+	ID             uuid.UUID
+	AuthorID       uuid.UUID
+	AuthorUsername string
+	DisplayName    string
+	Content        string
+	Deleted        bool
+}
+
+// Message represents a text message posted inside a channel.
 type Message struct {
 	ID        uuid.UUID
 	ChannelID uuid.UUID
@@ -23,19 +33,21 @@ type Message struct {
 	Author    MessageAuthor
 	Content   string
 	Nonce     *string
+	ReplyToID *uuid.UUID
+	ReplyTo   *MessageReplyRef
 	EditedAt  *time.Time
 	DeletedAt *time.Time
 	CreatedAt time.Time
 }
 
-// MessageEventPublisher emits realtime message lifecycle events (ADR-003, wired in Day 12-13).
+// MessageEventPublisher emits realtime message lifecycle events (ADR-003).
 type MessageEventPublisher interface {
 	PublishMessageCreate(ctx context.Context, guildID uuid.UUID, msg Message)
 	PublishMessageUpdate(ctx context.Context, guildID uuid.UUID, msg Message)
 	PublishMessageDelete(ctx context.Context, guildID, channelID, messageID uuid.UUID)
 }
 
-// NoopMessageEventPublisher is used before the Redis Pub/Sub Gateway publisher is wired.
+// NoopMessageEventPublisher is used when realtime message broadcasting is disabled.
 type NoopMessageEventPublisher struct{}
 
 // PublishMessageCreate is a no-op placeholder.

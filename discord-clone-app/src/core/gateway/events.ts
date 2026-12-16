@@ -39,6 +39,15 @@ export const errorFrameSchema = z.object({
   }),
 })
 
+const replyRefSchema = z.object({
+  id: z.string(),
+  authorId: z.string(),
+  authorUsername: z.string(),
+  displayName: z.string(),
+  content: z.string(),
+  deleted: z.boolean(),
+})
+
 export const messageCreateFrameSchema = z.object({
   t: z.literal('MESSAGE_CREATE'),
   d: z.object({
@@ -48,6 +57,8 @@ export const messageCreateFrameSchema = z.object({
     author: publicUserSchema,
     content: z.string(),
     nonce: z.string().nullish().transform((v) => v ?? null),
+    replyToId: z.string().nullish().transform((v) => v ?? null),
+    replyTo: replyRefSchema.nullish().transform((v) => v ?? null),
     editedAt: z.string().nullish().transform((v) => v ?? null),
     createdAt: z.string(),
   }),

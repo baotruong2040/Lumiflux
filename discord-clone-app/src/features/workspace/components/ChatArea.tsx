@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { RefObject } from 'react'
 import type { Channel, Guild, GuildMember, GuildRole, User } from '../../../core/api'
 import { gatewayClient } from '../../../core/gateway'
@@ -6,6 +7,7 @@ import { MessageComposer } from '../../chat/components/MessageComposer'
 import { MessageList } from '../../chat/components/MessageList'
 import '../../chat/components/ChatStyles.css'
 import { useChannelMessages } from '../../chat/hooks/useChannelMessages'
+import type { ChatMessage } from '../../chat/types'
 import { formatTypingText, useTypingStore } from '../../realtime/typingStore'
 import type { TypingEntry } from '../../realtime/typingStore'
 import { getInitials } from '../utils/workspaceHelpers'
@@ -94,6 +96,15 @@ export function ChatArea({
 }: ChatAreaProps) {
   const canManageChannels = role === 'owner' || role === 'admin'
   const activeChannelId = activeChannel?.id ?? null
+  const [replyState, setReplyState] = useState<{
+    channelId: string
+    message: ChatMessage
+  } | null>(null)
+  const activeReplyTarget =
+    replyState && activeChannelId && replyState.channelId === activeChannelId
+      ? replyState.message
+      : null
+
   const chat = useChannelMessages(activeChannelId, currentUser)
   const typingEntries = useTypingStore((s) =>
     activeChannelId ? (s.byChannel[activeChannelId] ?? EMPTY_TYPING_ENTRIES) : EMPTY_TYPING_ENTRIES,
@@ -386,6 +397,11 @@ export function ChatArea({
                 onRetryLoad={chat.refetch}
                 onRetrySend={chat.retryMessage}
                 onDismissFailed={chat.dismissFailedMessage}
+                onReplyMessage={(msg) => {
+                  if (activeChannelId) {
+                    setReplyState({ channelId: activeChannelId, message: msg })
+                  }
+                }}
                 onEditMessage={chat.editMessage}
                 onDeleteMessage={chat.deleteMessage}
                 isDeleting={chat.isDeleting}
@@ -405,6 +421,8 @@ export function ChatArea({
                 key={`composer-${activeChannel.id}`}
                 channelName={activeChannel.name}
                 inputRef={composerInputRef}
+                replyTarget={activeReplyTarget}
+                onCancelReply={() => setReplyState(null)}
                 onSendMessage={chat.sendMessage}
                 onTyping={() => {
                   gatewayClient.send({

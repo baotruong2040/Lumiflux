@@ -226,3 +226,12 @@ export function SendIcon(props: IconProps) {
     </svg>
   )
 }
+
+export function ReplyIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" width="15" height="15" {...baseStroke} {...props}>
+      <polyline points="9 14 4 9 9 4" />
+      <path d="M20 20v-7a4 4 0 0 0-4-4H4" />
+    </svg>
+  )
+}

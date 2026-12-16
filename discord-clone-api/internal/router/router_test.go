@@ -436,6 +436,18 @@ func (r *memoryMessageRepo) Create(ctx context.Context, msg *domain.Message) (*d
 			AvatarURL:   u.AvatarURL,
 		}
 	}
+	if msg.ReplyToID != nil {
+		if parent, ok := r.messages[*msg.ReplyToID]; ok {
+			stored.ReplyTo = &domain.MessageReplyRef{
+				ID:             parent.ID,
+				AuthorID:       parent.AuthorID,
+				AuthorUsername: parent.Author.Username,
+				DisplayName:    parent.Author.DisplayName,
+				Content:        parent.Content,
+				Deleted:        parent.DeletedAt != nil,
+			}
+		}
+	}
 	r.messages[stored.ID] = stored
 	cp := stored
 	return &cp, nil
@@ -966,10 +978,22 @@ func TestRouter_MessageRoutes(t *testing.T) {
 	assert.Equal(t, "Updated router", msg.Content)
 	assert.NotNil(t, msg.EditedAt)
 
+	rec = doJSONRequest(t, r, http.MethodPost, "/api/v1/channels/"+channelID.String()+"/messages", dto.SendMessageRequest{
+		Content:   "Reply to router msg",
+		ReplyToID: &msg.ID,
+	}, ownerHdr)
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var replyMsg dto.MessageResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &replyMsg))
+	require.NotNil(t, replyMsg.ReplyToID)
+	assert.Equal(t, msg.ID, *replyMsg.ReplyToID)
+	require.NotNil(t, replyMsg.ReplyTo)
+	assert.Equal(t, "Updated router", replyMsg.ReplyTo.Content)
+
 	assert.Equal(t, http.StatusNoContent, doJSONRequest(t, r, http.MethodDelete, "/api/v1/channels/"+channelID.String()+"/messages/"+msg.ID.String(), nil, ownerHdr).Code)
 
-	// 29 more messages succeed, 31st hits 429 RATE_LIMITED with Retry-After
-	for range 29 {
+	// 28 more messages succeed, 31st hits 429 RATE_LIMITED with Retry-After
+	for range 28 {
 		require.Equal(t, http.StatusCreated, doJSONRequest(t, r, http.MethodPost, "/api/v1/channels/"+channelID.String()+"/messages", dto.SendMessageRequest{Content: "ok"}, ownerHdr).Code)
 	}
 	rec = doJSONRequest(t, r, http.MethodPost, "/api/v1/channels/"+channelID.String()+"/messages", dto.SendMessageRequest{Content: "too many"}, ownerHdr)

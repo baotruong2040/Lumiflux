@@ -68,15 +68,26 @@ type eventChannelPayload struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
+type eventReplyRefPayload struct {
+	ID             uuid.UUID `json:"id"`
+	AuthorID       uuid.UUID `json:"authorId"`
+	AuthorUsername string    `json:"authorUsername"`
+	DisplayName    string    `json:"displayName"`
+	Content        string    `json:"content"`
+	Deleted        bool      `json:"deleted"`
+}
+
 type messageCreateEventData struct {
-	ID        uuid.UUID       `json:"id"`
-	ChannelID uuid.UUID       `json:"channelId"`
-	GuildID   uuid.UUID       `json:"guildId"`
-	Author    eventPublicUser `json:"author"`
-	Content   string          `json:"content"`
-	Nonce     *string         `json:"nonce"`
-	EditedAt  *time.Time      `json:"editedAt"`
-	CreatedAt time.Time       `json:"createdAt"`
+	ID        uuid.UUID              `json:"id"`
+	ChannelID uuid.UUID              `json:"channelId"`
+	GuildID   uuid.UUID              `json:"guildId"`
+	Author    eventPublicUser        `json:"author"`
+	Content   string                 `json:"content"`
+	Nonce     *string                `json:"nonce"`
+	ReplyToID *uuid.UUID             `json:"replyToId,omitempty"`
+	ReplyTo   *eventReplyRefPayload  `json:"replyTo,omitempty"`
+	EditedAt  *time.Time             `json:"editedAt"`
+	CreatedAt time.Time              `json:"createdAt"`
 }
 
 type messageUpdateEventData struct {
@@ -130,6 +141,18 @@ type userTypingEventData struct {
 
 // PublishMessageCreate broadcasts MESSAGE_CREATE on guild:{guildID}.
 func (p *EventPublisher) PublishMessageCreate(ctx context.Context, guildID uuid.UUID, msg domain.Message) {
+	var replyTo *eventReplyRefPayload
+	if msg.ReplyTo != nil {
+		replyTo = &eventReplyRefPayload{
+			ID:             msg.ReplyTo.ID,
+			AuthorID:       msg.ReplyTo.AuthorID,
+			AuthorUsername: msg.ReplyTo.AuthorUsername,
+			DisplayName:    msg.ReplyTo.DisplayName,
+			Content:        msg.ReplyTo.Content,
+			Deleted:        msg.ReplyTo.Deleted,
+		}
+	}
+
 	p.publish(ctx, guildID, "MESSAGE_CREATE", messageCreateEventData{
 		ID:        msg.ID,
 		ChannelID: msg.ChannelID,
@@ -142,6 +165,8 @@ func (p *EventPublisher) PublishMessageCreate(ctx context.Context, guildID uuid.
 		},
 		Content:   msg.Content,
 		Nonce:     msg.Nonce,
+		ReplyToID: msg.ReplyToID,
+		ReplyTo:   replyTo,
 		EditedAt:  msg.EditedAt,
 		CreatedAt: msg.CreatedAt,
 	})
