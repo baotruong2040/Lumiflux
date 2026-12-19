@@ -5,9 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/color"
+	"image/png"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -25,6 +30,7 @@ import (
 	"github.com/truong/discord-clone-api/internal/gateway"
 	"github.com/truong/discord-clone-api/internal/router/middleware"
 	"github.com/truong/discord-clone-api/internal/service"
+	"github.com/truong/discord-clone-api/internal/storage"
 	"github.com/truong/discord-clone-api/pkg/hasher"
 	"github.com/truong/discord-clone-api/pkg/jwtutil"
 	"github.com/truong/discord-clone-api/pkg/logger"
@@ -85,6 +91,29 @@ func (r *memoryUserRepo) GetByLogin(_ context.Context, login string) (*domain.Us
 		}
 	}
 	return nil, domain.NewError(domain.ErrNotFound, "USER_NOT_FOUND", "user not found")
+}
+
+func (r *memoryUserRepo) SearchByUsername(_ context.Context, query string, excludeUserID uuid.UUID, limit int) ([]domain.User, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	q := strings.ToLower(strings.TrimSpace(query))
+	out := make([]domain.User, 0)
+	for _, u := range r.users {
+		if u.ID == excludeUserID {
+			continue
+		}
+		if strings.Contains(strings.ToLower(u.Username), q) || strings.Contains(strings.ToLower(u.DisplayName), q) {
+			out = append(out, u)
+			if limit > 0 && len(out) >= limit {
+				break
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return strings.ToLower(out[i].Username) < strings.ToLower(out[j].Username)
+	})
+	return out, nil
 }
 
 func (r *memoryUserRepo) Update(_ context.Context, id uuid.UUID, params domain.UpdateUserParams) (*domain.User, error) {
@@ -264,6 +293,53 @@ func (r *memoryGuildRepo) ListMembers(ctx context.Context, guildID uuid.UUID) ([
 	return out, nil
 }
 
+func (r *memoryGuildRepo) UpdateMemberRole(ctx context.Context, guildID, userID uuid.UUID, role domain.Role) (*domain.GuildMember, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	m, ok := r.members[guildID][userID]
+	if !ok {
+		return nil, domain.NewError(domain.ErrNotFound, "MEMBER_NOT_FOUND", "member not found")
+	}
+	m.Role = role
+	if u, err := r.users.GetByID(ctx, userID); err == nil {
+		m.User = *u
+	}
+	r.members[guildID][userID] = m
+	cp := m
+	return &cp, nil
+}
+
+func (r *memoryGuildRepo) TransferOwnership(ctx context.Context, guildID, currentOwnerID, targetUserID uuid.UUID) (*domain.GuildMember, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	g, ok := r.guilds[guildID]
+	if !ok {
+		return nil, domain.NewError(domain.ErrNotFound, "GUILD_NOT_FOUND", "guild not found")
+	}
+	if g.OwnerID != currentOwnerID {
+		return nil, domain.NewError(domain.ErrForbidden, "FORBIDDEN", "only guild owner can transfer ownership")
+	}
+	target, ok := r.members[guildID][targetUserID]
+	if !ok {
+		return nil, domain.NewError(domain.ErrNotFound, "MEMBER_NOT_FOUND", "member not found")
+	}
+	owner, ok := r.members[guildID][currentOwnerID]
+	if !ok {
+		return nil, domain.NewError(domain.ErrNotFound, "MEMBER_NOT_FOUND", "owner member not found")
+	}
+	g.OwnerID = targetUserID
+	r.guilds[guildID] = g
+	owner.Role = domain.RoleAdmin
+	r.members[guildID][currentOwnerID] = owner
+	target.Role = domain.RoleOwner
+	if u, err := r.users.GetByID(ctx, targetUserID); err == nil {
+		target.User = *u
+	}
+	r.members[guildID][targetUserID] = target
+	cp := target
+	return &cp, nil
+}
+
 func (r *memoryGuildRepo) RemoveMember(_ context.Context, guildID, userID uuid.UUID) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -339,7 +415,7 @@ func (r *memoryChannelRepo) Create(_ context.Context, ch *domain.Channel) error 
 	defer r.guilds.mu.Unlock()
 	maxPos := -1
 	for _, existing := range r.guilds.channels {
-		if existing.GuildID == ch.GuildID {
+		if existing.GuildID != nil && ch.GuildID != nil && *existing.GuildID == *ch.GuildID {
 			if existing.Name == ch.Name {
 				return domain.NewError(domain.ErrConflict, "CHANNEL_NAME_TAKEN", "channel name already exists in this guild")
 			}
@@ -359,7 +435,7 @@ func (r *memoryChannelRepo) ListByGuild(_ context.Context, guildID uuid.UUID) ([
 	defer r.guilds.mu.RUnlock()
 	out := make([]domain.Channel, 0)
 	for _, ch := range r.guilds.channels {
-		if ch.GuildID == guildID {
+		if ch.GuildID != nil && *ch.GuildID == guildID {
 			out = append(out, ch)
 		}
 	}
@@ -386,7 +462,7 @@ func (r *memoryChannelRepo) Update(_ context.Context, channelID uuid.UUID, param
 	}
 	if params.Name != nil {
 		for _, other := range r.guilds.channels {
-			if other.GuildID == ch.GuildID && other.ID != ch.ID && other.Name == *params.Name {
+			if other.GuildID != nil && ch.GuildID != nil && *other.GuildID == *ch.GuildID && other.ID != ch.ID && other.Name == *params.Name {
 				return nil, domain.NewError(domain.ErrConflict, "CHANNEL_NAME_TAKEN", "channel name already exists in this guild")
 			}
 		}
@@ -411,15 +487,19 @@ func (r *memoryChannelRepo) Delete(_ context.Context, channelID uuid.UUID) error
 }
 
 type memoryMessageRepo struct {
-	mu       sync.RWMutex
-	messages map[uuid.UUID]domain.Message
-	users    *memoryUserRepo
+	mu        sync.RWMutex
+	messages  map[uuid.UUID]domain.Message
+	reactions map[uuid.UUID]map[string]map[uuid.UUID]struct{}
+	users     *memoryUserRepo
+	guilds    *memoryGuildRepo
 }
 
-func newMemoryMessageRepo(users *memoryUserRepo) *memoryMessageRepo {
+func newMemoryMessageRepo(users *memoryUserRepo, guilds *memoryGuildRepo) *memoryMessageRepo {
 	return &memoryMessageRepo{
-		messages: make(map[uuid.UUID]domain.Message),
-		users:    users,
+		messages:  make(map[uuid.UUID]domain.Message),
+		reactions: make(map[uuid.UUID]map[string]map[uuid.UUID]struct{}),
+		users:     users,
+		guilds:    guilds,
 	}
 }
 
@@ -434,6 +514,18 @@ func (r *memoryMessageRepo) Create(ctx context.Context, msg *domain.Message) (*d
 			Username:    u.Username,
 			DisplayName: u.DisplayName,
 			AvatarURL:   u.AvatarURL,
+		}
+	}
+	if msg.ReplyToID != nil {
+		if parent, ok := r.messages[*msg.ReplyToID]; ok {
+			stored.ReplyTo = &domain.MessageReplyRef{
+				ID:             parent.ID,
+				AuthorID:       parent.AuthorID,
+				AuthorUsername: parent.Author.Username,
+				DisplayName:    parent.Author.DisplayName,
+				Content:        parent.Content,
+				Deleted:        parent.DeletedAt != nil,
+			}
 		}
 	}
 	r.messages[stored.ID] = stored
@@ -459,6 +551,49 @@ func (r *memoryMessageRepo) ListByChannel(_ context.Context, channelID uuid.UUID
 	})
 	if len(out) > limit {
 		out = out[:limit]
+	}
+	return out, nil
+}
+
+func (r *memoryMessageRepo) SearchByGuild(_ context.Context, params domain.SearchMessagesParams) ([]domain.MessageSearchResult, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	r.guilds.mu.RLock()
+	defer r.guilds.mu.RUnlock()
+
+	terms := strings.Fields(strings.ToLower(params.Query))
+	out := make([]domain.MessageSearchResult, 0)
+	for _, m := range r.messages {
+		if m.DeletedAt != nil {
+			continue
+		}
+		ch, ok := r.guilds.channels[m.ChannelID]
+		if !ok || ch.GuildID == nil || *ch.GuildID != params.GuildID {
+			continue
+		}
+		if params.ChannelID != nil && m.ChannelID != *params.ChannelID {
+			continue
+		}
+		lowerContent := strings.ToLower(m.Content)
+		matched := len(terms) > 0
+		for _, term := range terms {
+			if !strings.Contains(lowerContent, term) {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			out = append(out, domain.MessageSearchResult{
+				Message:     m,
+				ChannelName: ch.Name,
+			})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return bytes.Compare(out[i].Message.ID[:], out[j].Message.ID[:]) > 0
+	})
+	if len(out) > params.Limit {
+		out = out[:params.Limit]
 	}
 	return out, nil
 }
@@ -502,6 +637,239 @@ func (r *memoryMessageRepo) SoftDelete(_ context.Context, messageID uuid.UUID) e
 	return nil
 }
 
+func (r *memoryMessageRepo) AddReaction(_ context.Context, messageID, userID uuid.UUID, emoji string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	byEmoji, ok := r.reactions[messageID]
+	if !ok {
+		byEmoji = make(map[string]map[uuid.UUID]struct{})
+		r.reactions[messageID] = byEmoji
+	}
+	usersSet, ok := byEmoji[emoji]
+	if !ok {
+		usersSet = make(map[uuid.UUID]struct{})
+		byEmoji[emoji] = usersSet
+	}
+	if _, exists := usersSet[userID]; exists {
+		return false, nil
+	}
+	usersSet[userID] = struct{}{}
+	return true, nil
+}
+
+func (r *memoryMessageRepo) RemoveReaction(_ context.Context, messageID, userID uuid.UUID, emoji string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	byEmoji, ok := r.reactions[messageID]
+	if !ok {
+		return false, nil
+	}
+	usersSet, ok := byEmoji[emoji]
+	if !ok {
+		return false, nil
+	}
+	if _, exists := usersSet[userID]; !exists {
+		return false, nil
+	}
+	delete(usersSet, userID)
+	return true, nil
+}
+
+func (r *memoryMessageRepo) ListReactionsByMessages(_ context.Context, messageIDs []uuid.UUID, viewerUserID uuid.UUID) (map[uuid.UUID][]domain.MessageReactionSummary, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make(map[uuid.UUID][]domain.MessageReactionSummary)
+	for _, msgID := range messageIDs {
+		for emoji, usersSet := range r.reactions[msgID] {
+			if len(usersSet) == 0 {
+				continue
+			}
+			_, me := usersSet[viewerUserID]
+			out[msgID] = append(out[msgID], domain.MessageReactionSummary{
+				Emoji: emoji,
+				Count: len(usersSet),
+				Me:    me,
+			})
+		}
+		sort.Slice(out[msgID], func(i, j int) bool { return out[msgID][i].Emoji < out[msgID][j].Emoji })
+	}
+	return out, nil
+}
+
+type memoryDMRepo struct {
+	mu           sync.RWMutex
+	users        *memoryUserRepo
+	guilds       *memoryGuildRepo
+	participants map[uuid.UUID]map[uuid.UUID]struct{}
+}
+
+func newMemoryDMRepo(users *memoryUserRepo, guilds *memoryGuildRepo) *memoryDMRepo {
+	return &memoryDMRepo{
+		users:        users,
+		guilds:       guilds,
+		participants: make(map[uuid.UUID]map[uuid.UUID]struct{}),
+	}
+}
+
+func (r *memoryDMRepo) FindOrCreateDM(_ context.Context, userA, userB uuid.UUID) (*domain.DMChannel, bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.users.mu.RLock()
+	peer, ok := r.users.users[userB]
+	r.users.mu.RUnlock()
+	if !ok {
+		return nil, false, domain.NewError(domain.ErrNotFound, "USER_NOT_FOUND", "recipient user not found")
+	}
+
+	r.guilds.mu.Lock()
+	defer r.guilds.mu.Unlock()
+	for chID, mems := range r.participants {
+		_, hasA := mems[userA]
+		_, hasB := mems[userB]
+		if hasA && hasB && len(mems) == 2 {
+			ch := r.guilds.channels[chID]
+			return &domain.DMChannel{Channel: ch, Peer: peer}, false, nil
+		}
+	}
+
+	chID := uuid.Must(uuid.NewV7())
+	ch := domain.Channel{
+		ID:        chID,
+		GuildID:   nil,
+		Name:      "dm-" + chID.String()[:8],
+		Type:      domain.ChannelTypeDM,
+		CreatedAt: time.Now().UTC(),
+	}
+	r.guilds.channels[chID] = ch
+	r.participants[chID] = map[uuid.UUID]struct{}{
+		userA: {},
+		userB: {},
+	}
+	return &domain.DMChannel{Channel: ch, Peer: peer}, true, nil
+}
+
+func (r *memoryDMRepo) ListByUser(_ context.Context, userID uuid.UUID) ([]domain.DMChannel, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	r.users.mu.RLock()
+	defer r.users.mu.RUnlock()
+	r.guilds.mu.RLock()
+	defer r.guilds.mu.RUnlock()
+
+	out := make([]domain.DMChannel, 0)
+	for chID, mems := range r.participants {
+		if _, ok := mems[userID]; !ok {
+			continue
+		}
+		var peer domain.User
+		for uid := range mems {
+			if uid != userID {
+				peer = r.users.users[uid]
+				break
+			}
+		}
+		out = append(out, domain.DMChannel{
+			Channel: r.guilds.channels[chID],
+			Peer:    peer,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return bytes.Compare(out[i].Channel.ID[:], out[j].Channel.ID[:]) > 0
+	})
+	return out, nil
+}
+
+func (r *memoryDMRepo) IsParticipant(_ context.Context, channelID, userID uuid.UUID) (bool, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	_, ok := r.participants[channelID][userID]
+	return ok, nil
+}
+
+func (r *memoryDMRepo) ListParticipantIDs(_ context.Context, channelID uuid.UUID) ([]uuid.UUID, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	mems := r.participants[channelID]
+	out := make([]uuid.UUID, 0, len(mems))
+	for uid := range mems {
+		out = append(out, uid)
+	}
+	return out, nil
+}
+
+type memoryAttachmentRepo struct {
+	mu          sync.RWMutex
+	attachments map[uuid.UUID]domain.Attachment
+}
+
+func newMemoryAttachmentRepo() *memoryAttachmentRepo {
+	return &memoryAttachmentRepo{
+		attachments: make(map[uuid.UUID]domain.Attachment),
+	}
+}
+
+func (r *memoryAttachmentRepo) Create(_ context.Context, att *domain.Attachment) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	att.CreatedAt = time.Now().UTC()
+	r.attachments[att.ID] = *att
+	return nil
+}
+
+func (r *memoryAttachmentRepo) GetByID(_ context.Context, attachmentID uuid.UUID) (*domain.Attachment, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	att, ok := r.attachments[attachmentID]
+	if !ok {
+		return nil, domain.NewError(domain.ErrNotFound, "ATTACHMENT_NOT_FOUND", "attachment not found")
+	}
+	cp := att
+	return &cp, nil
+}
+
+func (r *memoryAttachmentRepo) GetByIDs(_ context.Context, ids []uuid.UUID) ([]domain.Attachment, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]domain.Attachment, 0, len(ids))
+	for _, id := range ids {
+		if att, ok := r.attachments[id]; ok {
+			out = append(out, att)
+		}
+	}
+	return out, nil
+}
+
+func (r *memoryAttachmentRepo) LinkToMessage(_ context.Context, messageID uuid.UUID, attachmentIDs []uuid.UUID) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, id := range attachmentIDs {
+		if att, ok := r.attachments[id]; ok && att.MessageID == nil {
+			msgCopy := messageID
+			att.MessageID = &msgCopy
+			r.attachments[id] = att
+		}
+	}
+	return nil
+}
+
+func (r *memoryAttachmentRepo) ListByMessages(_ context.Context, messageIDs []uuid.UUID) (map[uuid.UUID][]domain.Attachment, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	want := make(map[uuid.UUID]struct{}, len(messageIDs))
+	for _, id := range messageIDs {
+		want[id] = struct{}{}
+	}
+	out := make(map[uuid.UUID][]domain.Attachment)
+	for _, att := range r.attachments {
+		if att.MessageID != nil {
+			if _, ok := want[*att.MessageID]; ok {
+				out[*att.MessageID] = append(out[*att.MessageID], att)
+			}
+		}
+	}
+	return out, nil
+}
+
 func newTestRouter(pgErr, redisErr error) (*gin.Engine, *jwtutil.Manager) {
 	return newTestRouterWithCleanup(nil, pgErr, redisErr)
 }
@@ -529,10 +897,19 @@ func newTestRouterWithCleanup(t *testing.T, pgErr, redisErr error) (*gin.Engine,
 	userRepo := newMemoryUserRepo()
 	guildRepo := newMemoryGuildRepo(userRepo)
 	channelRepo := newMemoryChannelRepo(guildRepo)
-	messageRepo := newMemoryMessageRepo(userRepo)
+	dmRepo := newMemoryDMRepo(userRepo, guildRepo)
+	attachmentRepo := newMemoryAttachmentRepo()
+	messageRepo := newMemoryMessageRepo(userRepo, guildRepo)
 	inviteRepo := newMemoryInviteRepo(guildRepo)
 	rateLimiter := newMemoryRateLimiter()
 	ticketStore := newMemoryTicketStore()
+
+	storeDir := os.TempDir()
+	if t != nil {
+		storeDir = t.TempDir()
+	}
+	objectStore, _ := storage.NewLocalStore(storeDir)
+	_ = objectStore.EnsureBucket(context.Background())
 
 	authSvc := service.NewAuthService(
 		userRepo,
@@ -541,9 +918,11 @@ func newTestRouterWithCleanup(t *testing.T, pgErr, redisErr error) (*gin.Engine,
 		jwtMgr,
 		cfg.RefreshTokenTTL,
 	)
+	dmSvc := service.NewDMService(userRepo, dmRepo)
 	guildSvc := service.NewGuildService(guildRepo, nil, domain.NoopGuildSubscriptionManager{}, domain.NoopGuildEventPublisher{})
 	inviteSvc := service.NewInviteService(guildRepo, inviteRepo, domain.NoopGuildSubscriptionManager{}, domain.NoopGuildEventPublisher{})
 	channelSvc := service.NewChannelService(guildRepo, channelRepo, domain.NoopChannelEventPublisher{})
+	attachmentSvc := service.NewAttachmentService(guildRepo, channelRepo, dmRepo, attachmentRepo, objectStore, 5*1024*1024)
 	messageSvc := service.NewMessageService(
 		guildRepo,
 		channelRepo,
@@ -552,7 +931,7 @@ func newTestRouterWithCleanup(t *testing.T, pgErr, redisErr error) (*gin.Engine,
 		domain.NoopMessageEventPublisher{},
 		cfg.MessageRateLimit,
 		cfg.MessageRateWindow,
-	)
+	).WithDMRepository(dmRepo).WithAttachmentRepository(attachmentRepo)
 	ticketSvc := service.NewTicketService(ticketStore, cfg.WSTicketTTL)
 
 	var wsHandler gin.HandlerFunc
@@ -572,19 +951,21 @@ func newTestRouterWithCleanup(t *testing.T, pgErr, redisErr error) (*gin.Engine,
 	}
 
 	r := New(Dependencies{
-		Config:             cfg,
-		Logger:             log,
-		TokenManager:       jwtMgr,
-		RateLimiter:        rateLimiter,
-		HealthController:   controller.NewHealthController(&stubHealthChecker{err: pgErr}, &stubHealthChecker{err: redisErr}, log),
-		AuthController:     controller.NewAuthController(authSvc),
-		UserController:     controller.NewUserController(authSvc, middleware.GetUserID),
-		GuildController:    controller.NewGuildController(guildSvc, middleware.GetUserID),
-		InviteController:   controller.NewInviteController(inviteSvc, middleware.GetUserID),
-		ChannelController:  controller.NewChannelController(channelSvc, middleware.GetUserID),
-		MessageController:  controller.NewMessageController(messageSvc, middleware.GetUserID),
-		WSTicketController: controller.NewWSTicketController(ticketSvc, middleware.GetUserID),
-		WSHandler:          wsHandler,
+		Config:               cfg,
+		Logger:               log,
+		TokenManager:         jwtMgr,
+		RateLimiter:          rateLimiter,
+		HealthController:     controller.NewHealthController(&stubHealthChecker{err: pgErr}, &stubHealthChecker{err: redisErr}, log),
+		AuthController:       controller.NewAuthController(authSvc),
+		UserController:       controller.NewUserController(authSvc, middleware.GetUserID),
+		DMController:         controller.NewDMController(dmSvc, middleware.GetUserID),
+		GuildController:      controller.NewGuildController(guildSvc, middleware.GetUserID),
+		InviteController:     controller.NewInviteController(inviteSvc, middleware.GetUserID),
+		ChannelController:    controller.NewChannelController(channelSvc, middleware.GetUserID),
+		MessageController:    controller.NewMessageController(messageSvc, middleware.GetUserID),
+		AttachmentController: controller.NewAttachmentController(attachmentSvc, middleware.GetUserID),
+		WSTicketController:   controller.NewWSTicketController(ticketSvc, middleware.GetUserID),
+		WSHandler:            wsHandler,
 	})
 
 	return r, jwtMgr
@@ -966,10 +1347,33 @@ func TestRouter_MessageRoutes(t *testing.T) {
 	assert.Equal(t, "Updated router", msg.Content)
 	assert.NotNil(t, msg.EditedAt)
 
+	rec = doJSONRequest(t, r, http.MethodPost, "/api/v1/channels/"+channelID.String()+"/messages", dto.SendMessageRequest{
+		Content:   "Reply to router msg",
+		ReplyToID: &msg.ID,
+	}, ownerHdr)
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var replyMsg dto.MessageResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &replyMsg))
+	require.NotNil(t, replyMsg.ReplyToID)
+	assert.Equal(t, msg.ID, *replyMsg.ReplyToID)
+	require.NotNil(t, replyMsg.ReplyTo)
+	assert.Equal(t, "Updated router", replyMsg.ReplyTo.Content)
+
+	assert.Equal(t, http.StatusNoContent, doJSONRequest(t, r, http.MethodPut, "/api/v1/channels/"+channelID.String()+"/messages/"+replyMsg.ID.String()+"/reactions/%F0%9F%91%8D", nil, ownerHdr).Code)
+	rec = doJSONRequest(t, r, http.MethodGet, "/api/v1/channels/"+channelID.String()+"/messages", nil, ownerHdr)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var listedMsgs []dto.MessageResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &listedMsgs))
+	require.NotEmpty(t, listedMsgs)
+	require.Len(t, listedMsgs[0].Reactions, 1)
+	assert.Equal(t, "👍", listedMsgs[0].Reactions[0].Emoji)
+	assert.True(t, listedMsgs[0].Reactions[0].Me)
+	assert.Equal(t, http.StatusNoContent, doJSONRequest(t, r, http.MethodDelete, "/api/v1/channels/"+channelID.String()+"/messages/"+replyMsg.ID.String()+"/reactions/%F0%9F%91%8D", nil, ownerHdr).Code)
+
 	assert.Equal(t, http.StatusNoContent, doJSONRequest(t, r, http.MethodDelete, "/api/v1/channels/"+channelID.String()+"/messages/"+msg.ID.String(), nil, ownerHdr).Code)
 
-	// 29 more messages succeed, 31st hits 429 RATE_LIMITED with Retry-After
-	for range 29 {
+	// 28 more messages succeed, 31st hits 429 RATE_LIMITED with Retry-After
+	for range 28 {
 		require.Equal(t, http.StatusCreated, doJSONRequest(t, r, http.MethodPost, "/api/v1/channels/"+channelID.String()+"/messages", dto.SendMessageRequest{Content: "ok"}, ownerHdr).Code)
 	}
 	rec = doJSONRequest(t, r, http.MethodPost, "/api/v1/channels/"+channelID.String()+"/messages", dto.SendMessageRequest{Content: "too many"}, ownerHdr)
@@ -1005,3 +1409,234 @@ func TestRouter_WebSocketTicketAndUpgrade(t *testing.T) {
 	rec = doJSONRequest(t, r, http.MethodGet, "/ws?ticket=does-not-exist", nil, nil)
 	assert.Equal(t, http.StatusUnauthorized, rec.Code)
 }
+
+func TestRouter_RoleManagementAndSearchRoutes(t *testing.T) {
+	r, _ := newTestRouter(nil, nil)
+
+	reg := func(username string) dto.AuthResponse {
+		rec := doJSONRequest(t, r, http.MethodPost, "/api/v1/auth/register", dto.RegisterRequest{
+			Username:    username,
+			Email:       username + "@example.com",
+			DisplayName: username,
+			Password:    "Password123!",
+		}, nil)
+		require.Equal(t, http.StatusCreated, rec.Code)
+		var out dto.AuthResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+		return out
+	}
+
+	ownerAuth := reg("r_owner")
+	memberAuth := reg("r_member")
+	ownerHdr := map[string]string{"Authorization": "Bearer " + ownerAuth.AccessToken}
+	memberHdr := map[string]string{"Authorization": "Bearer " + memberAuth.AccessToken}
+
+	rec := doJSONRequest(t, r, http.MethodPost, "/api/v1/guilds", dto.CreateGuildRequest{Name: "Governance Router Guild"}, ownerHdr)
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var guild dto.GuildResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &guild))
+
+	rec = doJSONRequest(t, r, http.MethodPost, "/api/v1/guilds/"+guild.ID.String()+"/invites", nil, ownerHdr)
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var inv dto.InviteResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &inv))
+	require.Equal(t, http.StatusOK, doJSONRequest(t, r, http.MethodPost, "/api/v1/invites/"+inv.Code+"/accept", nil, memberHdr).Code)
+
+	rec = doJSONRequest(t, r, http.MethodGet, "/api/v1/guilds/"+guild.ID.String()+"/channels", nil, ownerHdr)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var channels []dto.ChannelResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &channels))
+	chID := channels[0].ID
+
+	// Invalid userId / query / limit -> 400
+	assert.Equal(t, http.StatusBadRequest, doJSONRequest(t, r, http.MethodPatch, "/api/v1/guilds/"+guild.ID.String()+"/members/bad-uuid/role", dto.UpdateMemberRoleRequest{Role: "admin"}, ownerHdr).Code)
+	assert.Equal(t, http.StatusBadRequest, doJSONRequest(t, r, http.MethodGet, "/api/v1/guilds/"+guild.ID.String()+"/messages/search?q=", nil, ownerHdr).Code)
+	assert.Equal(t, http.StatusBadRequest, doJSONRequest(t, r, http.MethodGet, "/api/v1/guilds/"+guild.ID.String()+"/messages/search?q=hi&limit=99", nil, ownerHdr).Code)
+
+	// Member promotes attempt -> 403; owner promotes -> 200
+	assert.Equal(t, http.StatusForbidden, doJSONRequest(t, r, http.MethodPatch, "/api/v1/guilds/"+guild.ID.String()+"/members/"+ownerAuth.User.ID.String()+"/role", dto.UpdateMemberRoleRequest{Role: "member"}, memberHdr).Code)
+	rec = doJSONRequest(t, r, http.MethodPatch, "/api/v1/guilds/"+guild.ID.String()+"/members/"+memberAuth.User.ID.String()+"/role", dto.UpdateMemberRoleRequest{Role: "admin"}, ownerHdr)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var updatedMember dto.GuildMemberResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &updatedMember))
+	assert.Equal(t, "admin", updatedMember.Role)
+
+	// Post & search
+	require.Equal(t, http.StatusCreated, doJSONRequest(t, r, http.MethodPost, "/api/v1/channels/"+chID.String()+"/messages", dto.SendMessageRequest{Content: "Governance policy search target"}, ownerHdr).Code)
+	rec = doJSONRequest(t, r, http.MethodGet, "/api/v1/guilds/"+guild.ID.String()+"/messages/search?q=policy", nil, memberHdr)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var searchResults []dto.MessageSearchResultResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &searchResults))
+	require.Len(t, searchResults, 1)
+	assert.Equal(t, "general", searchResults[0].ChannelName)
+	assert.Equal(t, "Governance policy search target", searchResults[0].Content)
+}
+
+func TestRouter_DirectMessageAndUserSearchRoutes(t *testing.T) {
+	r, _ := newTestRouter(nil, nil)
+
+	reg := func(username string) dto.AuthResponse {
+		rec := doJSONRequest(t, r, http.MethodPost, "/api/v1/auth/register", dto.RegisterRequest{
+			Username:    username,
+			Email:       username + "@example.com",
+			DisplayName: strings.ToUpper(username),
+			Password:    "Password123!",
+		}, nil)
+		require.Equal(t, http.StatusCreated, rec.Code)
+		var out dto.AuthResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+		return out
+	}
+
+	alice := reg("dm_alice")
+	bob := reg("dm_bob")
+	charlie := reg("dm_charlie")
+	aliceHdr := map[string]string{"Authorization": "Bearer " + alice.AccessToken}
+	bobHdr := map[string]string{"Authorization": "Bearer " + bob.AccessToken}
+	charlieHdr := map[string]string{"Authorization": "Bearer " + charlie.AccessToken}
+
+	// GET /api/v1/users/search excludes caller and respects query bounds.
+	assert.Equal(t, http.StatusBadRequest, doJSONRequest(t, r, http.MethodGet, "/api/v1/users/search?q=", nil, aliceHdr).Code)
+	rec := doJSONRequest(t, r, http.MethodGet, "/api/v1/users/search?q=dm_", nil, aliceHdr)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var hits []dto.PublicUserResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &hits))
+	require.Len(t, hits, 2)
+	for _, u := range hits {
+		assert.NotEqual(t, alice.User.ID, u.ID)
+	}
+
+	// Self-DM -> 400 validation error.
+	assert.Equal(t, http.StatusBadRequest, doJSONRequest(t, r, http.MethodPost, "/api/v1/dms", dto.OpenDMRequest{
+		RecipientID: alice.User.ID,
+	}, aliceHdr).Code)
+
+	// Open DM -> 201, repeat -> 200 same channel ID.
+	rec = doJSONRequest(t, r, http.MethodPost, "/api/v1/dms", dto.OpenDMRequest{
+		RecipientID: bob.User.ID,
+	}, aliceHdr)
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var dmCreated dto.DMChannelResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &dmCreated))
+	assert.Equal(t, bob.User.ID, dmCreated.Peer.ID)
+
+	rec = doJSONRequest(t, r, http.MethodPost, "/api/v1/dms", dto.OpenDMRequest{
+		RecipientID: alice.User.ID,
+	}, bobHdr)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var dmExisting dto.DMChannelResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &dmExisting))
+	assert.Equal(t, dmCreated.ID, dmExisting.ID)
+
+	// GET /api/v1/dms returns DM thread for participants only.
+	rec = doJSONRequest(t, r, http.MethodGet, "/api/v1/dms", nil, bobHdr)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var bobDMs []dto.DMChannelResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &bobDMs))
+	require.Len(t, bobDMs, 1)
+	assert.Equal(t, alice.User.ID, bobDMs[0].Peer.ID)
+
+	// DM messaging + 3rd party 403 isolation.
+	rec = doJSONRequest(t, r, http.MethodPost, "/api/v1/channels/"+dmCreated.ID.String()+"/messages", dto.SendMessageRequest{
+		Content: "Private DM hello",
+	}, aliceHdr)
+	require.Equal(t, http.StatusCreated, rec.Code)
+
+	rec = doJSONRequest(t, r, http.MethodGet, "/api/v1/channels/"+dmCreated.ID.String()+"/messages", nil, bobHdr)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var dmMsgs []dto.MessageResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &dmMsgs))
+	require.Len(t, dmMsgs, 1)
+	assert.Equal(t, "Private DM hello", dmMsgs[0].Content)
+
+	assert.Equal(t, http.StatusForbidden, doJSONRequest(t, r, http.MethodGet, "/api/v1/channels/"+dmCreated.ID.String()+"/messages", nil, charlieHdr).Code)
+	assert.Equal(t, http.StatusForbidden, doJSONRequest(t, r, http.MethodPost, "/api/v1/channels/"+dmCreated.ID.String()+"/messages", dto.SendMessageRequest{
+		Content: "Intruder attempt",
+	}, charlieHdr).Code)
+}
+
+func TestRouter_AttachmentUploadLinkAndValidationRoutes(t *testing.T) {
+	r, _ := newTestRouter(nil, nil)
+
+	reg := func(username string) dto.AuthResponse {
+		rec := doJSONRequest(t, r, http.MethodPost, "/api/v1/auth/register", dto.RegisterRequest{
+			Username:    username,
+			Email:       username + "@example.com",
+			DisplayName: username,
+			Password:    "Password123!",
+		}, nil)
+		require.Equal(t, http.StatusCreated, rec.Code)
+		var out dto.AuthResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+		return out
+	}
+
+	owner := reg("att_r_owner")
+	outsider := reg("att_r_outsider")
+	ownerHdr := map[string]string{"Authorization": "Bearer " + owner.AccessToken}
+
+	rec := doJSONRequest(t, r, http.MethodPost, "/api/v1/guilds", dto.CreateGuildRequest{Name: "Attachment Router Guild"}, ownerHdr)
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var guild dto.GuildResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &guild))
+
+	rec = doJSONRequest(t, r, http.MethodGet, "/api/v1/guilds/"+guild.ID.String()+"/channels", nil, ownerHdr)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var channels []dto.ChannelResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &channels))
+	chID := channels[0].ID
+
+	uploadMultipart := func(token, filename string, data []byte) *httptest.ResponseRecorder {
+		var body bytes.Buffer
+		writer := multipart.NewWriter(&body)
+		part, err := writer.CreateFormFile("file", filename)
+		require.NoError(t, err)
+		_, err = part.Write(data)
+		require.NoError(t, err)
+		require.NoError(t, writer.Close())
+
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/channels/"+chID.String()+"/attachments", &body)
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Content-Type", writer.FormDataContentType())
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		return rec
+	}
+
+	img := image.NewRGBA(image.Rect(0, 0, 8, 6))
+	img.Set(0, 0, color.RGBA{R: 255, G: 0, B: 0, A: 255})
+	var pngBuf bytes.Buffer
+	require.NoError(t, png.Encode(&pngBuf, img))
+	pngBytes := pngBuf.Bytes()
+
+	// Outsider blocked -> 403; SVG rejected -> 400
+	assert.Equal(t, http.StatusForbidden, uploadMultipart(outsider.AccessToken, "test.png", pngBytes).Code)
+	assert.Equal(t, http.StatusBadRequest, uploadMultipart(owner.AccessToken, "bad.svg", []byte("<svg></svg>")).Code)
+
+	// Valid PNG -> 201 + dimensions
+	rec = uploadMultipart(owner.AccessToken, "valid.png", pngBytes)
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var att dto.AttachmentResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &att))
+	assert.Equal(t, "image/png", att.ContentType)
+	require.NotNil(t, att.Width)
+	assert.Equal(t, 8, *att.Width)
+
+	// Attach to image-only message and retrieve media bytes
+	rec = doJSONRequest(t, r, http.MethodPost, "/api/v1/channels/"+chID.String()+"/messages", dto.SendMessageRequest{
+		Content:       "",
+		AttachmentIDs: []uuid.UUID{att.ID},
+	}, ownerHdr)
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var msg dto.MessageResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &msg))
+	require.Len(t, msg.Attachments, 1)
+	assert.Equal(t, att.ID, msg.Attachments[0].ID)
+
+	mediaRec := doJSONRequest(t, r, http.MethodGet, att.URL, nil, nil)
+	require.Equal(t, http.StatusOK, mediaRec.Code)
+	assert.Equal(t, "nosniff", mediaRec.Header().Get("X-Content-Type-Options"))
+	assert.Equal(t, pngBytes, mediaRec.Body.Bytes())
+}
+
+

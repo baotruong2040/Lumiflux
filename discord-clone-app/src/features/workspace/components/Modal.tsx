@@ -6,6 +6,7 @@ export interface ModalProps {
   open: boolean
   title: string
   subtitle?: string
+  className?: string
   onClose: () => void
   children: ReactNode
 }
@@ -26,7 +27,7 @@ const BODY_PRIMARY_SELECTOR = [
   '.ws-modal-body button:not([disabled])',
 ].join(', ')
 
-export function Modal({ open, title, subtitle, onClose, children }: ModalProps) {
+export function Modal({ open, title, subtitle, className, onClose, children }: ModalProps) {
   const titleId = useId()
   const subtitleId = useId()
   const modalRef = useRef<HTMLElement | null>(null)
@@ -128,7 +129,7 @@ export function Modal({ open, title, subtitle, onClose, children }: ModalProps) 
     >
       <section
         ref={modalRef}
-        className="ws-modal"
+        className={`ws-modal${className ? ` ${className}` : ''}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

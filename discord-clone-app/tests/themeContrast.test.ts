@@ -3,15 +3,22 @@ import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 import { storage } from '../src/core/platform/storage.ts'
+import { PRESET_THEMES } from '../src/theme/applyTheme.ts'
 import { THEME_STORAGE_KEY, useThemeStore } from '../src/theme/themeStore.ts'
 
-function extractThemeBlocks(css: string): { dark: string; light: string } {
-  const lightMatch = css.match(/\[data-theme='lumiflux-light'\]\s*\{([^}]+)\}/)
-  assert.ok(lightMatch, 'Expected [data-theme="lumiflux-light"] block in tokens.css')
-  const lightStart = lightMatch.index ?? css.length
-  const dark = css.slice(0, lightStart)
-  const light = lightMatch[1]
-  return { dark, light }
+function extractThemeBlocks(css: string): Record<string, string> {
+  const blocks: Record<string, string> = {}
+  const headerRegex = /([^{}]+)\{([^}]*)\}/g
+  for (const match of css.matchAll(headerRegex)) {
+    const selector = match[1]
+    const body = match[2]
+    for (const preset of PRESET_THEMES) {
+      if (selector.includes(`[data-theme='${preset}']`)) {
+        blocks[preset] = body
+      }
+    }
+  }
+  return blocks
 }
 
 function parseHexToken(block: string, name: string): string {
@@ -61,15 +68,39 @@ function verifyThemeContrast(themeName: string, block: string) {
     ['text-primary on bg-tertiary', parseHexToken(block, '--text-primary'), bgTertiary],
     ['text-primary on input-bg', parseHexToken(block, '--text-primary'), inputBg],
     ['danger-text on bg-primary', parseHexToken(block, '--status-danger-text'), bgPrimary],
-    ['danger-text on danger-bg', parseHexToken(block, '--status-danger-text'), parseHexToken(block, '--status-danger-bg')],
+    [
+      'danger-text on danger-bg',
+      parseHexToken(block, '--status-danger-text'),
+      parseHexToken(block, '--status-danger-bg'),
+    ],
     ['warning on bg-secondary', parseHexToken(block, '--status-warning'), bgSecondary],
-    ['warning-banner-text on warning-banner-bg', parseHexToken(block, '--status-warning-banner-text'), parseHexToken(block, '--status-warning-banner-bg')],
+    [
+      'warning-banner-text on warning-banner-bg',
+      parseHexToken(block, '--status-warning-banner-text'),
+      parseHexToken(block, '--status-warning-banner-bg'),
+    ],
     ['brand-text on brand-primary', parseHexToken(block, '--brand-text'), parseHexToken(block, '--brand-primary')],
-    ['brand-text on status-success-btn', parseHexToken(block, '--brand-text'), parseHexToken(block, '--status-success-btn')],
+    [
+      'brand-text on status-success-btn',
+      parseHexToken(block, '--brand-text'),
+      parseHexToken(block, '--status-success-btn'),
+    ],
     ['brand-text on status-danger', parseHexToken(block, '--brand-text'), parseHexToken(block, '--status-danger')],
-    ['role-owner-text on role-owner-bg', parseHexToken(block, '--role-owner-text'), parseHexToken(block, '--role-owner-bg')],
-    ['role-admin-text on role-admin-bg', parseHexToken(block, '--role-admin-text'), parseHexToken(block, '--role-admin-bg')],
-    ['role-member-text on role-member-bg', parseHexToken(block, '--role-member-text'), parseHexToken(block, '--role-member-bg')],
+    [
+      'role-owner-text on role-owner-bg',
+      parseHexToken(block, '--role-owner-text'),
+      parseHexToken(block, '--role-owner-bg'),
+    ],
+    [
+      'role-admin-text on role-admin-bg',
+      parseHexToken(block, '--role-admin-text'),
+      parseHexToken(block, '--role-admin-bg'),
+    ],
+    [
+      'role-member-text on role-member-bg',
+      parseHexToken(block, '--role-member-text'),
+      parseHexToken(block, '--role-member-bg'),
+    ],
   ]
 
   for (const [label, fg, bg] of textPairs) {
@@ -112,16 +143,19 @@ function collectSourceFiles(dir: string): string[] {
   return out
 }
 
-test('Dark and Light theme tokens satisfy WCAG AA text (>= 4.5:1) and non-text (>= 3.0:1) contrast (TC-UI-04)', () => {
+test('All shipped theme presets satisfy WCAG AA text (>= 4.5:1) and non-text (>= 3.0:1) contrast', () => {
   const tokensPath = path.resolve(process.cwd(), 'src', 'theme', 'tokens.css')
   const css = fs.readFileSync(tokensPath, 'utf8')
-  const { dark, light } = extractThemeBlocks(css)
+  const blocks = extractThemeBlocks(css)
 
-  verifyThemeContrast('lumiflux-dark', dark)
-  verifyThemeContrast('lumiflux-light', light)
+  for (const preset of PRESET_THEMES) {
+    const block = blocks[preset]
+    assert.ok(block, `Missing CSS block for preset "${preset}" in tokens.css`)
+    verifyThemeContrast(preset, block)
+  }
 })
 
-test('themeStore toggles between lumiflux-dark and lumiflux-light and persists choice', () => {
+test('themeStore switches presets, toggles dark/light, and persists choice', () => {
   storage.clear()
   useThemeStore.getState().setTheme('lumiflux-dark')
   assert.equal(useThemeStore.getState().theme, 'lumiflux-dark')
@@ -131,9 +165,16 @@ test('themeStore toggles between lumiflux-dark and lumiflux-light and persists c
   assert.equal(useThemeStore.getState().theme, 'lumiflux-light')
   assert.equal(storage.getItem(THEME_STORAGE_KEY), 'lumiflux-light')
 
+  useThemeStore.getState().setTheme('steam-blue')
+  assert.equal(useThemeStore.getState().theme, 'steam-blue')
+  assert.equal(storage.getItem(THEME_STORAGE_KEY), 'steam-blue')
+
+  useThemeStore.getState().setTheme('neon-arcade')
+  assert.equal(useThemeStore.getState().theme, 'neon-arcade')
+  assert.equal(storage.getItem(THEME_STORAGE_KEY), 'neon-arcade')
+
   useThemeStore.getState().toggleTheme()
-  assert.equal(useThemeStore.getState().theme, 'lumiflux-dark')
-  assert.equal(storage.getItem(THEME_STORAGE_KEY), 'lumiflux-dark')
+  assert.equal(useThemeStore.getState().theme, 'lumiflux-light')
   storage.clear()
 })
 

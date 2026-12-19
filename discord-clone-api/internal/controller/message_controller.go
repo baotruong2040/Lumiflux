@@ -16,9 +16,12 @@ import (
 // MessageUseCase defines service operations required by MessageController.
 type MessageUseCase interface {
 	ListMessages(ctx context.Context, userID, channelID uuid.UUID, input service.ListMessagesInput) ([]domain.Message, error)
+	SearchGuildMessages(ctx context.Context, userID, guildID uuid.UUID, channelID *uuid.UUID, query string, limit int) ([]domain.MessageSearchResult, error)
 	SendMessage(ctx context.Context, userID, channelID uuid.UUID, input service.SendMessageInput) (*domain.Message, error)
 	UpdateMessage(ctx context.Context, userID, channelID, messageID uuid.UUID, input service.UpdateMessageInput) (*domain.Message, error)
 	DeleteMessage(ctx context.Context, userID, channelID, messageID uuid.UUID) error
+	AddReaction(ctx context.Context, userID, channelID, messageID uuid.UUID, emoji string) error
+	RemoveReaction(ctx context.Context, userID, channelID, messageID uuid.UUID, emoji string) error
 }
 
 // MessageController handles channel message HTTP endpoints.
@@ -74,6 +77,56 @@ func (ctrl *MessageController) List(c *gin.Context) {
 	c.JSON(http.StatusOK, dto.ToMessageResponses(messages))
 }
 
+// Search handles GET /api/v1/guilds/:guildId/messages/search.
+func (ctrl *MessageController) Search(c *gin.Context) {
+	userID, ok := ctrl.extractUserID(c)
+	if !ok {
+		WriteErrorStatus(c, http.StatusUnauthorized, "UNAUTHORIZED", "authentication required")
+		return
+	}
+
+	guildID, err := uuid.Parse(c.Param("guildId"))
+	if err != nil {
+		WriteErrorStatus(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid guildId parameter")
+		return
+	}
+
+	var channelID *uuid.UUID
+	if rawChannelID := strings.TrimSpace(c.Query("channelId")); rawChannelID != "" {
+		parsed, parseErr := uuid.Parse(rawChannelID)
+		if parseErr != nil {
+			WriteErrorStatus(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid channelId parameter")
+			return
+		}
+		channelID = &parsed
+	}
+
+	limit := 25
+	if limitRaw := strings.TrimSpace(c.Query("limit")); limitRaw != "" {
+		parsedLimit, convErr := strconv.Atoi(limitRaw)
+		if convErr != nil || parsedLimit < 1 || parsedLimit > 50 {
+			WriteErrorStatus(c, http.StatusBadRequest, "VALIDATION_ERROR", "limit must be an integer between 1 and 50")
+			return
+		}
+		limit = parsedLimit
+	}
+
+	results, err := ctrl.messages.SearchGuildMessages(
+		c.Request.Context(),
+		userID,
+		guildID,
+		channelID,
+		c.Query("q"),
+		limit,
+	)
+	if err != nil {
+		WriteError(c, err)
+		return
+	}
+
+	c.JSON(http.StatusOK, dto.ToMessageSearchResultResponses(results))
+}
+
 // Send handles POST /api/v1/channels/:channelId/messages.
 func (ctrl *MessageController) Send(c *gin.Context) {
 	userID, channelID, ok := ctrl.requireUserAndChannelID(c)
@@ -88,8 +141,10 @@ func (ctrl *MessageController) Send(c *gin.Context) {
 	}
 
 	msg, err := ctrl.messages.SendMessage(c.Request.Context(), userID, channelID, service.SendMessageInput{
-		Content: req.Content,
-		Nonce:   req.Nonce,
+		Content:       req.Content,
+		Nonce:         req.Nonce,
+		ReplyToID:     req.ReplyToID,
+		AttachmentIDs: req.AttachmentIDs,
 	})
 	if err != nil {
 		WriteError(c, err)
@@ -131,6 +186,38 @@ func (ctrl *MessageController) Delete(c *gin.Context) {
 	}
 
 	if err := ctrl.messages.DeleteMessage(c.Request.Context(), userID, channelID, messageID); err != nil {
+		WriteError(c, err)
+		return
+	}
+
+	c.Status(http.StatusNoContent)
+}
+
+// AddReaction handles PUT /api/v1/channels/:channelId/messages/:messageId/reactions/:emoji.
+func (ctrl *MessageController) AddReaction(c *gin.Context) {
+	userID, channelID, messageID, ok := ctrl.requireUserChannelAndMessageID(c)
+	if !ok {
+		return
+	}
+
+	emoji := c.Param("emoji")
+	if err := ctrl.messages.AddReaction(c.Request.Context(), userID, channelID, messageID, emoji); err != nil {
+		WriteError(c, err)
+		return
+	}
+
+	c.Status(http.StatusNoContent)
+}
+
+// RemoveReaction handles DELETE /api/v1/channels/:channelId/messages/:messageId/reactions/:emoji.
+func (ctrl *MessageController) RemoveReaction(c *gin.Context) {
+	userID, channelID, messageID, ok := ctrl.requireUserChannelAndMessageID(c)
+	if !ok {
+		return
+	}
+
+	emoji := c.Param("emoji")
+	if err := ctrl.messages.RemoveReaction(c.Request.Context(), userID, channelID, messageID, emoji); err != nil {
 		WriteError(c, err)
 		return
 	}

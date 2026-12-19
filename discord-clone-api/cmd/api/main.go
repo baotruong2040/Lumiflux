@@ -11,12 +11,14 @@ import (
 
 	"github.com/truong/discord-clone-api/internal/config"
 	"github.com/truong/discord-clone-api/internal/controller"
+	"github.com/truong/discord-clone-api/internal/domain"
 	"github.com/truong/discord-clone-api/internal/gateway"
 	"github.com/truong/discord-clone-api/internal/repository/postgres"
 	"github.com/truong/discord-clone-api/internal/repository/redisstore"
 	"github.com/truong/discord-clone-api/internal/router"
 	"github.com/truong/discord-clone-api/internal/router/middleware"
 	"github.com/truong/discord-clone-api/internal/service"
+	"github.com/truong/discord-clone-api/internal/storage"
 	"github.com/truong/discord-clone-api/pkg/hasher"
 	"github.com/truong/discord-clone-api/pkg/jwtutil"
 	"github.com/truong/discord-clone-api/pkg/logger"
@@ -53,9 +55,26 @@ func main() {
 		}
 	}()
 
+	var objectStore domain.ObjectStore
+	if cfg.StorageDriver == "minio" {
+		objectStore, err = storage.NewMinIOStore(cfg.MinIOEndpoint, cfg.MinIOAccessKey, cfg.MinIOSecretKey, cfg.MinIOBucket, cfg.MinIOUseSSL)
+	} else {
+		objectStore, err = storage.NewLocalStore(cfg.StorageLocalDir)
+	}
+	if err != nil {
+		log.Error("failed to initialize attachment storage", "driver", cfg.StorageDriver, "err", err)
+		os.Exit(1)
+	}
+	if err := objectStore.EnsureBucket(ctx); err != nil {
+		log.Error("failed to ensure attachment storage bucket", "driver", cfg.StorageDriver, "err", err)
+		os.Exit(1)
+	}
+
 	userRepo := postgres.NewUserRepository(pgPool)
 	guildRepo := postgres.NewGuildRepository(pgPool)
 	channelRepo := postgres.NewChannelRepository(pgPool)
+	dmRepo := postgres.NewDMRepository(pgPool)
+	attachmentRepo := postgres.NewAttachmentRepository(pgPool)
 	messageRepo := postgres.NewMessageRepository(pgPool)
 	inviteRepo := postgres.NewInviteRepository(pgPool)
 	tokenStore := redisstore.NewTokenStore(redisClient)
@@ -86,9 +105,11 @@ func main() {
 	}
 
 	authSvc := service.NewAuthService(userRepo, tokenStore, pwHasher, jwtMgr, cfg.RefreshTokenTTL)
+	dmSvc := service.NewDMService(userRepo, dmRepo)
 	guildSvc := service.NewGuildService(guildRepo, presenceStore, hub, eventPublisher)
 	inviteSvc := service.NewInviteService(guildRepo, inviteRepo, hub, eventPublisher)
 	channelSvc := service.NewChannelService(guildRepo, channelRepo, eventPublisher)
+	attachmentSvc := service.NewAttachmentService(guildRepo, channelRepo, dmRepo, attachmentRepo, objectStore, cfg.AttachmentMaxBytes)
 	messageSvc := service.NewMessageService(
 		guildRepo,
 		channelRepo,
@@ -97,7 +118,7 @@ func main() {
 		eventPublisher,
 		cfg.MessageRateLimit,
 		cfg.MessageRateWindow,
-	)
+	).WithDMRepository(dmRepo).WithAttachmentRepository(attachmentRepo)
 	ticketSvc := service.NewTicketService(ticketStore, cfg.WSTicketTTL)
 	realtimeSvc := service.NewRealtimeService(
 		guildRepo,
@@ -108,24 +129,26 @@ func main() {
 		eventPublisher,
 		60*time.Second,
 		3*time.Second,
-	)
+	).WithDM(dmRepo, userRepo)
 	gateway.BindRealtimeHooks(hub, realtimeSvc, log)
 	wsHandler := gateway.NewHandler(hub, ticketSvc, guildRepo, cfg.CORSAllowedOrigins, log)
 
 	engine := router.New(router.Dependencies{
-		Config:             cfg,
-		Logger:             log,
-		TokenManager:       jwtMgr,
-		RateLimiter:        rateLimiter,
-		HealthController:   controller.NewHealthController(pgHealth, redisHealth, log),
-		AuthController:     controller.NewAuthController(authSvc),
-		UserController:     controller.NewUserController(authSvc, middleware.GetUserID),
-		GuildController:    controller.NewGuildController(guildSvc, middleware.GetUserID),
-		InviteController:   controller.NewInviteController(inviteSvc, middleware.GetUserID),
-		ChannelController:  controller.NewChannelController(channelSvc, middleware.GetUserID),
-		MessageController:  controller.NewMessageController(messageSvc, middleware.GetUserID),
-		WSTicketController: controller.NewWSTicketController(ticketSvc, middleware.GetUserID),
-		WSHandler:          wsHandler.ServeGin,
+		Config:               cfg,
+		Logger:               log,
+		TokenManager:         jwtMgr,
+		RateLimiter:          rateLimiter,
+		HealthController:     controller.NewHealthController(pgHealth, redisHealth, log),
+		AuthController:       controller.NewAuthController(authSvc),
+		UserController:       controller.NewUserController(authSvc, middleware.GetUserID),
+		DMController:         controller.NewDMController(dmSvc, middleware.GetUserID),
+		GuildController:      controller.NewGuildController(guildSvc, middleware.GetUserID),
+		InviteController:     controller.NewInviteController(inviteSvc, middleware.GetUserID),
+		ChannelController:    controller.NewChannelController(channelSvc, middleware.GetUserID),
+		MessageController:    controller.NewMessageController(messageSvc, middleware.GetUserID),
+		AttachmentController: controller.NewAttachmentController(attachmentSvc, middleware.GetUserID),
+		WSTicketController:   controller.NewWSTicketController(ticketSvc, middleware.GetUserID),
+		WSHandler:            wsHandler.ServeGin,
 	})
 
 	srv := &http.Server{

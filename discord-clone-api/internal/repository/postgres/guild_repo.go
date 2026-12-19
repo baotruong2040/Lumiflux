@@ -247,6 +247,104 @@ func (r *GuildRepository) ListMembers(ctx context.Context, guildID uuid.UUID) ([
 	return members, nil
 }
 
+// UpdateMemberRole updates role for userID in guildID and returns the joined membership record.
+func (r *GuildRepository) UpdateMemberRole(
+	ctx context.Context,
+	guildID, userID uuid.UUID,
+	role domain.Role,
+) (*domain.GuildMember, error) {
+	const query = `
+		WITH updated AS (
+			UPDATE guild_members
+			SET role = $3
+			WHERE guild_id = $1 AND user_id = $2
+			RETURNING guild_id, user_id, nickname, role, joined_at
+		)
+		SELECT
+			up.guild_id, up.user_id, up.nickname, up.role, up.joined_at,
+			u.id, u.username, u.email, u.display_name, u.avatar_url, u.created_at
+		FROM updated up
+		INNER JOIN users u ON u.id = up.user_id`
+
+	var m domain.GuildMember
+	var roleStr string
+	err := r.pool.QueryRow(ctx, query, guildID, userID, string(role)).Scan(
+		&m.GuildID,
+		&m.UserID,
+		&m.Nickname,
+		&roleStr,
+		&m.JoinedAt,
+		&m.User.ID,
+		&m.User.Username,
+		&m.User.Email,
+		&m.User.DisplayName,
+		&m.User.AvatarURL,
+		&m.User.CreatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, domain.NewError(domain.ErrNotFound, "MEMBER_NOT_FOUND", "member not found")
+		}
+		return nil, fmt.Errorf("update guild member role: %w", err)
+	}
+	m.Role = domain.Role(roleStr)
+	return &m, nil
+}
+
+// TransferOwnership atomically transfers guild ownership and demotes the previous owner to admin.
+func (r *GuildRepository) TransferOwnership(
+	ctx context.Context,
+	guildID, currentOwnerID, targetUserID uuid.UUID,
+) (*domain.GuildMember, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("begin transfer ownership tx: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback(ctx)
+	}()
+
+	var ownerID uuid.UUID
+	if err := tx.QueryRow(ctx, `SELECT owner_id FROM guilds WHERE id = $1 FOR UPDATE`, guildID).Scan(&ownerID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, domain.NewError(domain.ErrNotFound, "GUILD_NOT_FOUND", "guild not found")
+		}
+		return nil, fmt.Errorf("lock guild for transfer: %w", err)
+	}
+	if ownerID != currentOwnerID {
+		return nil, domain.NewError(domain.ErrForbidden, "FORBIDDEN", "only guild owner can transfer ownership")
+	}
+
+	var existingRole string
+	if err := tx.QueryRow(
+		ctx,
+		`SELECT role FROM guild_members WHERE guild_id = $1 AND user_id = $2 FOR UPDATE`,
+		guildID,
+		targetUserID,
+	).Scan(&existingRole); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, domain.NewError(domain.ErrNotFound, "MEMBER_NOT_FOUND", "member not found")
+		}
+		return nil, fmt.Errorf("lock target member for transfer: %w", err)
+	}
+
+	if _, err := tx.Exec(ctx, `UPDATE guilds SET owner_id = $2 WHERE id = $1`, guildID, targetUserID); err != nil {
+		return nil, fmt.Errorf("update guild owner: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE guild_members SET role = 'owner' WHERE guild_id = $1 AND user_id = $2`, guildID, targetUserID); err != nil {
+		return nil, fmt.Errorf("promote target owner: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE guild_members SET role = 'admin' WHERE guild_id = $1 AND user_id = $2`, guildID, currentOwnerID); err != nil {
+		return nil, fmt.Errorf("demote previous owner: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("commit transfer ownership tx: %w", err)
+	}
+
+	return r.GetMember(ctx, guildID, targetUserID)
+}
+
 // RemoveMember removes a user's membership from a guild.
 func (r *GuildRepository) RemoveMember(ctx context.Context, guildID, userID uuid.UUID) error {
 	const query = `DELETE FROM guild_members WHERE guild_id = $1 AND user_id = $2`

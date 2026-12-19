@@ -5,7 +5,8 @@ import './styles/global.css'
 import App from './App.tsx'
 import { applyThemeToDocument, useThemeStore } from './theme/themeStore'
 
-applyThemeToDocument(useThemeStore.getState().theme)
+const initialThemeState = useThemeStore.getState()
+applyThemeToDocument(initialThemeState.theme, initialThemeState.customTheme)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

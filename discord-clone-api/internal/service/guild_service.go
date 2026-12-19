@@ -84,9 +84,9 @@ func (s *GuildService) CreateGuild(ctx context.Context, ownerID uuid.UUID, input
 	}
 	defaultChannel := &domain.Channel{
 		ID:       channelID,
-		GuildID:  guildID,
+		GuildID:  &guildID,
 		Name:     "general",
-		Type:     0,
+		Type:     domain.ChannelTypeText,
 		Position: 0,
 	}
 	ownerMember := &domain.GuildMember{
@@ -189,6 +189,58 @@ func (s *GuildService) ListMembers(ctx context.Context, userID, guildID uuid.UUI
 	}
 
 	return members, nil
+}
+
+// UpdateMemberRole updates targetUserID's role in guildID or atomically transfers ownership when newRole is owner.
+func (s *GuildService) UpdateMemberRole(
+	ctx context.Context,
+	actorID, guildID, targetUserID uuid.UUID,
+	newRole domain.Role,
+) (*domain.GuildMember, error) {
+	if !newRole.IsValid() {
+		return nil, domain.NewError(domain.ErrValidation, "VALIDATION_ERROR", "role must be owner, admin, or member")
+	}
+
+	_, actorMember, err := loadGuildAndMember(ctx, s.guilds, actorID, guildID)
+	if err != nil {
+		return nil, err
+	}
+	if actorMember.Role != domain.RoleOwner {
+		return nil, domain.NewError(domain.ErrForbidden, "FORBIDDEN", "only guild owner can update member roles")
+	}
+	if actorID == targetUserID {
+		return nil, domain.NewError(domain.ErrValidation, "VALIDATION_ERROR", "owner cannot change their own role directly")
+	}
+
+	targetMember, err := s.guilds.GetMember(ctx, guildID, targetUserID)
+	if err != nil {
+		return nil, err
+	}
+
+	var updated *domain.GuildMember
+	if newRole == domain.RoleOwner {
+		updated, err = s.guilds.TransferOwnership(ctx, guildID, actorID, targetUserID)
+		if err != nil {
+			return nil, err
+		}
+		s.publisher.PublishGuildMemberUpdate(ctx, guildID, targetUserID, domain.RoleOwner)
+		s.publisher.PublishGuildMemberUpdate(ctx, guildID, actorID, domain.RoleAdmin)
+	} else if targetMember.Role == newRole {
+		updated = targetMember
+	} else {
+		updated, err = s.guilds.UpdateMemberRole(ctx, guildID, targetUserID, newRole)
+		if err != nil {
+			return nil, err
+		}
+		s.publisher.PublishGuildMemberUpdate(ctx, guildID, targetUserID, newRole)
+	}
+
+	if s.presence != nil && updated != nil {
+		if onlineMap, pErr := s.presence.GetOnlineMap(ctx, []uuid.UUID{updated.UserID}); pErr == nil {
+			updated.Online = onlineMap[updated.UserID]
+		}
+	}
+	return updated, nil
 }
 
 // LeaveGuild removes userID from guildID and unsubscribes active WebSocket sessions (ADR-007).

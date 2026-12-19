@@ -1,0 +1,109 @@
+.md-content {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.md-paragraph {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.md-inline-code {
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+  background-color: var(--bg-secondary-alt);
+  border: 1px solid var(--border-subtle);
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  color: var(--text-primary);
+}
+
+.md-link {
+  color: var(--text-link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.md-code-block {
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-secondary-alt);
+  overflow: hidden;
+  max-width: 100%;
+}
+
+.md-code-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  background-color: var(--bg-secondary);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.md-code-lang {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.md-code-copy {
+  min-height: 26px;
+  padding: 2px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.md-code-copy:hover {
+  background-color: var(--bg-modifier-hover);
+}
+
+.md-code-pre {
+  margin: 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+
+.md-tok-keyword {
+  color: var(--text-link);
+  font-weight: 700;
+}
+
+.md-tok-string {
+  color: var(--status-success);
+}
+
+.md-tok-comment {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.md-tok-number {
+  color: var(--status-warning);
+}
+
+@media (max-width: 719px) {
+  .md-code-copy {
+    min-height: 36px;
+    padding: 4px 10px;
+  }
+}

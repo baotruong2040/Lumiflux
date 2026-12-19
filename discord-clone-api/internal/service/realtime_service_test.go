@@ -91,10 +91,19 @@ type userTypingRecord struct {
 	timestamp int64
 }
 
+type dmTypingRecord struct {
+	recipientUserIDs []uuid.UUID
+	channelID        uuid.UUID
+	userID           uuid.UUID
+	username         string
+	timestamp        int64
+}
+
 type recordingRealtimePublisher struct {
 	mu        sync.Mutex
 	presences []presenceUpdateRecord
 	typings   []userTypingRecord
+	dmTypings []dmTypingRecord
 }
 
 func (p *recordingRealtimePublisher) PublishPresenceUpdate(_ context.Context, guildIDs []uuid.UUID, userID uuid.UUID, online bool) {
@@ -113,6 +122,18 @@ func (p *recordingRealtimePublisher) PublishUserTyping(_ context.Context, guildI
 		userID:    userID,
 		username:  username,
 		timestamp: timestamp,
+	})
+}
+
+func (p *recordingRealtimePublisher) PublishDMUserTyping(_ context.Context, recipientUserIDs []uuid.UUID, channelID, userID uuid.UUID, username string, timestamp int64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.dmTypings = append(p.dmTypings, dmTypingRecord{
+		recipientUserIDs: append([]uuid.UUID(nil), recipientUserIDs...),
+		channelID:        channelID,
+		userID:           userID,
+		username:         username,
+		timestamp:        timestamp,
 	})
 }
 

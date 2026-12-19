@@ -78,6 +78,53 @@ func (r *UserRepository) GetByLogin(ctx context.Context, login string) (*domain.
 	return r.scanOne(ctx, query, login)
 }
 
+// SearchByUsername finds users whose username or display_name matches query, excluding excludeUserID.
+func (r *UserRepository) SearchByUsername(
+	ctx context.Context,
+	rawQuery string,
+	excludeUserID uuid.UUID,
+	limit int,
+) ([]domain.User, error) {
+	if limit <= 0 || limit > 20 {
+		limit = 20
+	}
+	pattern := "%" + strings.ReplaceAll(strings.ReplaceAll(strings.TrimSpace(rawQuery), "%", "\\%"), "_", "\\_") + "%"
+	const query = `
+		SELECT id, username, email, display_name, password_hash, avatar_url, created_at
+		FROM users
+		WHERE id <> $1
+			AND (username ILIKE $2 ESCAPE '\' OR display_name ILIKE $2 ESCAPE '\')
+		ORDER BY username ASC, id ASC
+		LIMIT $3`
+
+	rows, err := r.pool.Query(ctx, query, excludeUserID, pattern, limit)
+	if err != nil {
+		return nil, fmt.Errorf("search users: %w", err)
+	}
+	defer rows.Close()
+
+	users := make([]domain.User, 0)
+	for rows.Next() {
+		var u domain.User
+		if scanErr := rows.Scan(
+			&u.ID,
+			&u.Username,
+			&u.Email,
+			&u.DisplayName,
+			&u.PasswordHash,
+			&u.AvatarURL,
+			&u.CreatedAt,
+		); scanErr != nil {
+			return nil, fmt.Errorf("scan user search row: %w", scanErr)
+		}
+		users = append(users, u)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate user search rows: %w", err)
+	}
+	return users, nil
+}
+
 // Update applies partial updates to a user's profile and returns the updated row.
 func (r *UserRepository) Update(ctx context.Context, id uuid.UUID, params domain.UpdateUserParams) (*domain.User, error) {
 	setClauses := make([]string, 0, 2)

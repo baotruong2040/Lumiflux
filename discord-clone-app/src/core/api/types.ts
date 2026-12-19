@@ -68,14 +68,34 @@ export interface Invite {
   createdAt: string
 }
 
+export interface PublicUser {
+  id: string
+  username: string
+  displayName: string
+  avatarUrl: string | null
+}
+
 export interface Channel {
   id: string
-  guildId: string
+  guildId: string | null
   name: string
   type: number
   topic: string | null
   position: number
   createdAt: string
+}
+
+export interface DMChannel {
+  id: string
+  type: number
+  name: string
+  peer: PublicUser
+  lastMessageAt: string | null
+  createdAt: string
+}
+
+export interface OpenDMRequest {
+  recipientId: string
 }
 
 export interface CreateGuildRequest {
@@ -110,12 +130,44 @@ export interface MessageAuthor {
   avatarUrl: string | null
 }
 
+export interface MessageReplyRef {
+  id: string
+  authorId: string
+  authorUsername: string
+  displayName: string
+  content: string
+  deleted: boolean
+}
+
+export interface MessageReaction {
+  emoji: string
+  count: number
+  me: boolean
+}
+
+export interface MessageAttachment {
+  id: string
+  channelId: string
+  messageId?: string | null
+  filename: string
+  contentType: string
+  sizeBytes: number
+  width?: number | null
+  height?: number | null
+  url: string
+  createdAt: string
+}
+
 export interface Message {
   id: string
   channelId: string
   author: MessageAuthor
   content: string
   nonce: string | null
+  replyToId?: string | null
+  replyTo?: MessageReplyRef | null
+  reactions?: MessageReaction[]
+  attachments?: MessageAttachment[]
   editedAt: string | null
   createdAt: string
 }
@@ -128,10 +180,26 @@ export interface ListMessagesParams {
 export interface SendMessageRequest {
   content: string
   nonce?: string
+  replyToId?: string | null
+  attachmentIds?: string[]
 }
 
 export interface UpdateMessageRequest {
   content: string
+}
+
+export interface UpdateMemberRoleRequest {
+  role: GuildRole
+}
+
+export interface MessageSearchResult extends Message {
+  channelName: string
+}
+
+export interface SearchGuildMessagesParams {
+  q: string
+  channelId?: string
+  limit?: number
 }
 
 export interface WSTicketResponse {

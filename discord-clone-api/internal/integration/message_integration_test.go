@@ -255,3 +255,151 @@ func TestIntegration_TC_MSG_04_RateLimit30Per10s(t *testing.T) {
 	require.NoError(t, env.pool.QueryRow(context.Background(), `SELECT COUNT(*) FROM messages WHERE channel_id = $1 AND deleted_at IS NULL`, ch.ID).Scan(&count))
 	assert.Equal(t, 30, count)
 }
+
+func TestIntegration_MessageReplies(t *testing.T) {
+	env := setupIntegrationEnv(t)
+	owner := env.registerUser(t, "rep_int_owner")
+	ownerHdr := map[string]string{"Authorization": "Bearer " + owner.AccessToken}
+	guild, ch1 := createGuildWithGeneralChannel(t, env, ownerHdr, "Reply Integration Guild")
+	env.trackRedisKey("rl:" + owner.User.ID.String() + ":msg")
+
+	rec := env.do(t, http.MethodPost, "/api/v1/guilds/"+guild.ID.String()+"/channels", dto.CreateChannelRequest{Name: "second"}, ownerHdr, "")
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var ch2 dto.ChannelResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ch2))
+
+	rec = env.do(t, http.MethodPost, "/api/v1/channels/"+ch1.ID.String()+"/messages", dto.SendMessageRequest{Content: "Parent message"}, ownerHdr, "")
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var parent dto.MessageResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &parent))
+
+	// Valid reply
+	rec = env.do(t, http.MethodPost, "/api/v1/channels/"+ch1.ID.String()+"/messages", dto.SendMessageRequest{
+		Content:   "Child reply",
+		ReplyToID: &parent.ID,
+	}, ownerHdr, "")
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var reply dto.MessageResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &reply))
+	require.NotNil(t, reply.ReplyToID)
+	assert.Equal(t, parent.ID, *reply.ReplyToID)
+	require.NotNil(t, reply.ReplyTo)
+	assert.Equal(t, "Parent message", reply.ReplyTo.Content)
+	assert.False(t, reply.ReplyTo.Deleted)
+
+	// Cross-channel reply fails -> 400
+	rec = env.do(t, http.MethodPost, "/api/v1/channels/"+ch2.ID.String()+"/messages", dto.SendMessageRequest{
+		Content:   "Invalid cross-channel reply",
+		ReplyToID: &parent.ID,
+	}, ownerHdr, "")
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+
+	// Soft-deleting parent updates replyTo.deleted in GET /messages
+	require.Equal(t, http.StatusNoContent, env.do(t, http.MethodDelete, "/api/v1/channels/"+ch1.ID.String()+"/messages/"+parent.ID.String(), nil, ownerHdr, "").Code)
+
+	rec = env.do(t, http.MethodGet, "/api/v1/channels/"+ch1.ID.String()+"/messages", nil, ownerHdr, "")
+	require.Equal(t, http.StatusOK, rec.Code)
+	var list []dto.MessageResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &list))
+	require.Len(t, list, 1)
+	require.NotNil(t, list[0].ReplyTo)
+	assert.True(t, list[0].ReplyTo.Deleted)
+	assert.Equal(t, "", list[0].ReplyTo.Content)
+}
+
+func TestIntegration_MessageReactions(t *testing.T) {
+	env := setupIntegrationEnv(t)
+	owner := env.registerUser(t, "react_int_owner")
+	member := env.registerUser(t, "react_int_member")
+	ownerHdr := map[string]string{"Authorization": "Bearer " + owner.AccessToken}
+	memberHdr := map[string]string{"Authorization": "Bearer " + member.AccessToken}
+	guild, ch := createGuildWithGeneralChannel(t, env, ownerHdr, "Reaction Guild")
+	env.trackRedisKey("rl:" + owner.User.ID.String() + ":msg")
+
+	rec := env.do(t, http.MethodPost, "/api/v1/guilds/"+guild.ID.String()+"/invites", nil, ownerHdr, "")
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var inv dto.InviteResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &inv))
+	require.Equal(t, http.StatusOK, env.do(t, http.MethodPost, "/api/v1/invites/"+inv.Code+"/accept", nil, memberHdr, "").Code)
+
+	rec = env.do(t, http.MethodPost, "/api/v1/channels/"+ch.ID.String()+"/messages", dto.SendMessageRequest{Content: "Vote here"}, ownerHdr, "")
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var msg dto.MessageResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &msg))
+
+	// Owner and member add 👍; idempotent duplicate PUT is 204
+	assert.Equal(t, http.StatusNoContent, env.do(t, http.MethodPut, "/api/v1/channels/"+ch.ID.String()+"/messages/"+msg.ID.String()+"/reactions/%F0%9F%91%8D", nil, ownerHdr, "").Code)
+	assert.Equal(t, http.StatusNoContent, env.do(t, http.MethodPut, "/api/v1/channels/"+ch.ID.String()+"/messages/"+msg.ID.String()+"/reactions/%F0%9F%91%8D", nil, ownerHdr, "").Code)
+	assert.Equal(t, http.StatusNoContent, env.do(t, http.MethodPut, "/api/v1/channels/"+ch.ID.String()+"/messages/"+msg.ID.String()+"/reactions/%F0%9F%91%8D", nil, memberHdr, "").Code)
+
+	rec = env.do(t, http.MethodGet, "/api/v1/channels/"+ch.ID.String()+"/messages", nil, memberHdr, "")
+	require.Equal(t, http.StatusOK, rec.Code)
+	var list []dto.MessageResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &list))
+	require.Len(t, list, 1)
+	require.Len(t, list[0].Reactions, 1)
+	assert.Equal(t, "👍", list[0].Reactions[0].Emoji)
+	assert.Equal(t, 2, list[0].Reactions[0].Count)
+	assert.True(t, list[0].Reactions[0].Me)
+
+	// Member removes reaction
+	assert.Equal(t, http.StatusNoContent, env.do(t, http.MethodDelete, "/api/v1/channels/"+ch.ID.String()+"/messages/"+msg.ID.String()+"/reactions/%F0%9F%91%8D", nil, memberHdr, "").Code)
+	rec = env.do(t, http.MethodGet, "/api/v1/channels/"+ch.ID.String()+"/messages", nil, memberHdr, "")
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &list))
+	require.Len(t, list[0].Reactions, 1)
+	assert.Equal(t, 1, list[0].Reactions[0].Count)
+	assert.False(t, list[0].Reactions[0].Me)
+}
+
+func TestIntegration_GuildFullTextSearch(t *testing.T) {
+	env := setupIntegrationEnv(t)
+	owner := env.registerUser(t, "fts_owner")
+	outsider := env.registerUser(t, "fts_outsider")
+	ownerHdr := map[string]string{"Authorization": "Bearer " + owner.AccessToken}
+	outsiderHdr := map[string]string{"Authorization": "Bearer " + outsider.AccessToken}
+	guild, ch1 := createGuildWithGeneralChannel(t, env, ownerHdr, "Search Guild")
+	env.trackRedisKey("rl:" + owner.User.ID.String() + ":msg")
+
+	rec := env.do(t, http.MethodPost, "/api/v1/guilds/"+guild.ID.String()+"/channels", dto.CreateChannelRequest{Name: "roadmap"}, ownerHdr, "")
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var ch2 dto.ChannelResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ch2))
+
+	rec = env.do(t, http.MethodPost, "/api/v1/channels/"+ch1.ID.String()+"/messages", dto.SendMessageRequest{Content: "Lumiflux postgres migration ready"}, ownerHdr, "")
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var msg1 dto.MessageResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &msg1))
+
+	rec = env.do(t, http.MethodPost, "/api/v1/channels/"+ch2.ID.String()+"/messages", dto.SendMessageRequest{Content: "Lumiflux roadmap shipping"}, ownerHdr, "")
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var msg2 dto.MessageResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &msg2))
+
+	rec = env.do(t, http.MethodPost, "/api/v1/channels/"+ch2.ID.String()+"/messages", dto.SendMessageRequest{Content: "Lumiflux deleted entry"}, ownerHdr, "")
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var msgDeleted dto.MessageResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &msgDeleted))
+	require.Equal(t, http.StatusNoContent, env.do(t, http.MethodDelete, "/api/v1/channels/"+ch2.ID.String()+"/messages/"+msgDeleted.ID.String(), nil, ownerHdr, "").Code)
+
+	// Outsider blocked -> 403
+	assert.Equal(t, http.StatusForbidden, env.do(t, http.MethodGet, "/api/v1/guilds/"+guild.ID.String()+"/messages/search?q=Lumiflux", nil, outsiderHdr, "").Code)
+
+	// Guild-wide search finds 2 non-deleted matches ordered newest first
+	rec = env.do(t, http.MethodGet, "/api/v1/guilds/"+guild.ID.String()+"/messages/search?q=Lumiflux", nil, ownerHdr, "")
+	require.Equal(t, http.StatusOK, rec.Code)
+	var results []dto.MessageSearchResultResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &results))
+	require.Len(t, results, 2)
+	assert.Equal(t, msg2.ID, results[0].ID)
+	assert.Equal(t, "roadmap", results[0].ChannelName)
+	assert.Equal(t, msg1.ID, results[1].ID)
+	assert.Equal(t, "general", results[1].ChannelName)
+
+	// Channel filter narrows to #general
+	rec = env.do(t, http.MethodGet, "/api/v1/guilds/"+guild.ID.String()+"/messages/search?q=Lumiflux&channelId="+ch1.ID.String(), nil, ownerHdr, "")
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &results))
+	require.Len(t, results, 1)
+	assert.Equal(t, msg1.ID, results[0].ID)
+}

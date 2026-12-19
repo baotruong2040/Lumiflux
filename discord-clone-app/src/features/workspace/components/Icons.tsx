@@ -226,3 +226,76 @@ export function SendIcon(props: IconProps) {
     </svg>
   )
 }
+
+export function ReplyIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" width="15" height="15" {...baseStroke} {...props}>
+      <polyline points="9 14 4 9 9 4" />
+      <path d="M20 20v-7a4 4 0 0 0-4-4H4" />
+    </svg>
+  )
+}
+
+export function SmileIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" width="15" height="15" {...baseStroke} {...props}>
+      <circle cx="12" cy="12" r="9.5" />
+      <path d="M8.5 14.5a4.5 4.5 0 0 0 7 0" />
+      <line x1="9" y1="9.5" x2="9.01" y2="9.5" strokeWidth={2.4} />
+      <line x1="15" y1="9.5" x2="15.01" y2="9.5" strokeWidth={2.4} />
+    </svg>
+  )
+}
+
+export function SearchIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" width="15" height="15" {...baseStroke} {...props}>
+      <circle cx="11" cy="11" r="7" />
+      <line x1="16.5" y1="16.5" x2="21" y2="21" />
+    </svg>
+  )
+}
+
+export function MessageCircleIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" width="20" height="20" {...baseStroke} {...props}>
+      <path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8A8.5 8.5 0 1 1 21 11.5Z" />
+    </svg>
+  )
+}
+
+export function ImagePlusIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" {...baseStroke} {...props}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <circle cx="8.5" cy="9.5" r="1.5" />
+      <path d="M21 15l-5-5L5 20" />
+    </svg>
+  )
+}
+
+export function DownloadIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" {...baseStroke} {...props}>
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <polyline points="7 10 12 15 17 10" />
+      <line x1="12" y1="15" x2="12" y2="3" />
+    </svg>
+  )
+}
+
+export function ChevronLeftIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" {...baseStroke} {...props}>
+      <polyline points="15 18 9 12 15 6" />
+    </svg>
+  )
+}
+
+export function ChevronRightIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" {...baseStroke} {...props}>
+      <polyline points="9 18 15 12 9 6" />
+    </svg>
+  )
+}

@@ -1,12 +1,18 @@
 import type { QueryClient } from '@tanstack/react-query'
 import type { Channel, Guild, GuildMember, Message } from '../../core/api'
 import type { GatewayEvent } from '../../core/gateway'
+import { sendDesktopNotification, shouldNotifyForMessage } from '../../core/platform'
 import {
+  applyReactionAdd,
+  applyReactionRemove,
   patchMessageInPages,
   removeMessageFromPages,
   upsertIncomingMessage,
 } from '../chat/utils/messageHelpers'
 import type { MessagesInfiniteData } from '../chat/utils/messageHelpers'
+import { useDmStore } from '../dm/dmStore'
+import { useNotificationStore } from '../notifications/notificationStore'
+import { useWorkspaceStore } from '../workspace/store/workspaceStore'
 import { useTypingStore } from './typingStore'
 
 function sortChannels(list: Channel[]): Channel[] {
@@ -17,6 +23,7 @@ export function applyGatewayEventToCache(
   queryClient: QueryClient,
   event: GatewayEvent,
   currentUserId: string | null,
+  activeChannelId?: string | null,
 ): void {
   switch (event.t) {
     case 'MESSAGE_CREATE': {
@@ -26,6 +33,10 @@ export function applyGatewayEventToCache(
         author: event.d.author,
         content: event.d.content,
         nonce: event.d.nonce,
+        replyToId: event.d.replyToId ?? null,
+        replyTo: event.d.replyTo ?? null,
+        reactions: [],
+        attachments: event.d.attachments ?? [],
         editedAt: event.d.editedAt,
         createdAt: event.d.createdAt,
       }
@@ -33,6 +44,46 @@ export function applyGatewayEventToCache(
         upsertIncomingMessage(old, msg),
       )
       useTypingStore.getState().clearUserTyping(event.d.channelId, event.d.author.id)
+      const isDm = event.d.guildId === null
+      if (isDm) {
+        void queryClient.invalidateQueries({ queryKey: ['dms'] })
+        const currentChannelId =
+          activeChannelId !== undefined
+            ? activeChannelId
+            : useWorkspaceStore.getState().activeChannelId
+        if (
+          event.d.channelId !== currentChannelId &&
+          (!currentUserId || event.d.author.id !== currentUserId)
+        ) {
+          useDmStore.getState().incrementUnread(event.d.channelId)
+        }
+      }
+
+      const notifPrefs = useNotificationStore.getState()
+      const isSelf = Boolean(currentUserId && event.d.author.id === currentUserId)
+      const isDocumentHidden = typeof document !== 'undefined' && document.hidden
+      if (
+        shouldNotifyForMessage({
+          enabled: notifPrefs.enabled,
+          dmOnly: notifPrefs.dmOnly,
+          isDm,
+          isSelf,
+          isDocumentHidden,
+        })
+      ) {
+        const sender = event.d.author.displayName || event.d.author.username
+        const trimmed = event.d.content.trim()
+        const body = trimmed
+          ? trimmed.slice(0, 140)
+          : event.d.attachments && event.d.attachments.length > 0
+            ? 'Đã gửi một hình ảnh đính kèm.'
+            : 'Đã gửi một tin nhắn mới.'
+        void sendDesktopNotification({
+          title: isDm ? `Tin nhắn riêng từ ${sender}` : `Tin nhắn mới từ ${sender}`,
+          body,
+          tag: `msg-${event.d.channelId}`,
+        })
+      }
       return
     }
 
@@ -49,6 +100,22 @@ export function applyGatewayEventToCache(
     case 'MESSAGE_DELETE': {
       queryClient.setQueryData<MessagesInfiniteData>(['messages', event.d.channelId], (old) =>
         removeMessageFromPages(old, event.d.id),
+      )
+      return
+    }
+
+    case 'MESSAGE_REACTION_ADD': {
+      const isSelf = Boolean(currentUserId && event.d.userId === currentUserId)
+      queryClient.setQueryData<MessagesInfiniteData>(['messages', event.d.channelId], (old) =>
+        applyReactionAdd(old, event.d.messageId, event.d.emoji, isSelf),
+      )
+      return
+    }
+
+    case 'MESSAGE_REACTION_REMOVE': {
+      const isSelf = Boolean(currentUserId && event.d.userId === currentUserId)
+      queryClient.setQueryData<MessagesInfiniteData>(['messages', event.d.channelId], (old) =>
+        applyReactionRemove(old, event.d.messageId, event.d.emoji, isSelf),
       )
       return
     }
@@ -119,6 +186,23 @@ export function applyGatewayEventToCache(
       return
     }
 
+    case 'GUILD_MEMBER_UPDATE': {
+      const { guildId, userId, role } = event.d
+      const roleRank = { owner: 0, admin: 1, member: 2 } as const
+      queryClient.setQueryData<GuildMember[]>(['members', guildId], (old) => {
+        if (!old) return old
+        return old
+          .map((m) => (m.userId === userId ? { ...m, role } : m))
+          .sort((a, b) => roleRank[a.role] - roleRank[b.role] || a.joinedAt.localeCompare(b.joinedAt))
+      })
+      if (role === 'owner') {
+        queryClient.setQueryData<Guild[]>(['guilds'], (old) =>
+          old ? old.map((g) => (g.id === guildId ? { ...g, ownerId: userId } : g)) : old,
+        )
+      }
+      return
+    }
+
     case 'GUILD_MEMBER_REMOVE': {
       const { guildId, user } = event.d
       queryClient.setQueryData<GuildMember[]>(['members', guildId], (old) =>
@@ -175,4 +259,5 @@ export function handleGatewayResync(queryClient: QueryClient): void {
   void queryClient.invalidateQueries({ queryKey: ['channels'] })
   void queryClient.invalidateQueries({ queryKey: ['members'] })
   void queryClient.invalidateQueries({ queryKey: ['messages'] })
+  void queryClient.invalidateQueries({ queryKey: ['dms'] })
 }
