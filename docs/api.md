@@ -77,7 +77,8 @@ Tất cả endpoint yêu cầu `Authorization: Bearer <accessToken>`.
 | Method & Path | Mô tả |
 | :--- | :--- |
 | `GET /api/v1/users/@me` | Lấy hồ sơ người dùng hiện tại. |
-| `PATCH /api/v1/users/@me` | Cập nhật `displayName` và/hoặc `avatarUrl` (bỏ qua: giữ nguyên; `null`/`""`: xóa; URL phải là `http://` hoặc `https://`, ≤ 2048 ký tự). |
+| `PATCH /api/v1/users/@me` | Cập nhật `displayName` và/hoặc `avatarUrl` (bỏ qua: giữ nguyên; `null`/`""`: xóa; URL phải là `http://`, `https://`, hoặc đường dẫn ảnh nội bộ `/api/v1/media/users/...`, ≤ 2048 ký tự). Phát `USER_UPDATE` qua WebSocket. |
+| `POST /api/v1/users/@me/avatar` | Tải lên ảnh đại diện người dùng qua multipart form field `"file"` (PNG/JPEG/WebP/GIF, kiểm tra magic bytes, giới hạn `ATTACHMENT_MAX_BYTES`), lưu vào `ObjectStore`, cập nhật `avatar_url`, xóa ảnh cũ best-effort và phát `USER_UPDATE`. |
 | `GET /api/v1/users/search?q=<kw>&limit=<1..20>` | Tìm user công khai (không trả `email`, tự loại trừ chính người gọi). `limit` mặc định `15`. |
 | `GET /api/v1/dms` | Liệt kê các cuộc trò chuyện DM 1-1 của người gọi kèm `peer` và `lastMessageAt`. |
 | `POST /api/v1/dms` | Body `{ "recipientId": "<uuid>" }`. Tạo mới thread DM (`201`) hoặc trả về thread đã tồn tại giữa 2 user (`200`). |
@@ -93,7 +94,8 @@ Tất cả endpoint yêu cầu `Authorization: Bearer <accessToken>`.
 | `POST /api/v1/guilds` | Đã đăng nhập | Tạo server (`name`, `iconUrl?`) trong 1 transaction kèm kênh `#general` và vai trò `owner`. Trả `201`. |
 | `GET /api/v1/guilds` | Đã đăng nhập | Liệt kê server người gọi tham gia. |
 | `GET /api/v1/guilds/:guildId` | Thành viên | Xem chi tiết server. |
-| `PATCH /api/v1/guilds/:guildId` | `owner` | Cập nhật `name` và/hoặc `iconUrl`. |
+| `PATCH /api/v1/guilds/:guildId` | `owner` | Cập nhật `name` và/hoặc `iconUrl` (`http://`, `https://`, hoặc `/api/v1/media/guilds/...`), phát `GUILD_UPDATE`. |
+| `POST /api/v1/guilds/:guildId/icon` | `owner` | Tải lên biểu tượng/ảnh đại diện server qua multipart form field `"file"` (PNG/JPEG/WebP/GIF, kiểm tra magic bytes, giới hạn `ATTACHMENT_MAX_BYTES`), cập nhật `icon_url` và phát `GUILD_UPDATE`. |
 | `DELETE /api/v1/guilds/:guildId` | `owner` | Xóa server (cascade), phát `GUILD_DELETE`, trả `204`. |
 | `GET /api/v1/guilds/:guildId/members` | Thành viên | Danh sách thành viên kèm `role`, `user` và `online` (`MGET presence:{userID}`). |
 | `PATCH /api/v1/guilds/:guildId/members/:userId/role` | `owner` | Body `{ "role": "admin" \| "member" \| "owner" }`. Thăng/hạ vai trò hoặc chuyển quyền `owner`, phát `GUILD_MEMBER_UPDATE`. |
@@ -152,6 +154,7 @@ Chỉ chấp nhận **PNG, JPEG, WebP, GIF** đã kiểm tra magic bytes (từ c
 | `POST /api/v1/channels/:channelId/attachments/presign` | Có | Body `{ filename, contentType, sizeBytes }`. Trả `201 { attachment, uploadUrl, method, headers }` (S3/MinIO presigned URL hoặc local upload target). |
 | `PUT /api/v1/attachments/:attachmentId/upload` | Có | Nhận binary body để hoàn tất upload khi dùng `STORAGE_DRIVER=local`. |
 | `GET /api/v1/attachments/:attachmentId/content` | Không | Stream tệp ảnh với headers bảo mật: `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'`, `Cache-Control: private, max-age=3600`, `Content-Disposition: inline`. |
+| `GET /api/v1/media/:kind/:ownerId/:filename` | Không | Stream ảnh đại diện user (`kind=users`) hoặc icon server (`kind=guilds`) theo UUIDv7 bất biến kèm headers bảo mật: `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'`, `Cache-Control: public, max-age=31536000, immutable`, `Content-Disposition: inline`. |
 
 ---
 

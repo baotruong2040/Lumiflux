@@ -1,5 +1,6 @@
-import { useId, useState } from 'react'
-import type { FormEvent } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import type { ChangeEvent, FormEvent } from 'react'
+import { validateAttachmentFile } from '../../../core/api'
 import type { Channel, Guild, Invite } from '../../../core/api'
 import {
   channelFormSchema,
@@ -9,14 +10,15 @@ import {
   formatWorkspaceError,
   joinGuildSchema,
 } from '../utils/workspaceHelpers'
-import { AlertCircleIcon, CheckIcon, CopyIcon } from './Icons'
+import { Avatar } from './Avatar'
+import { AlertCircleIcon, CheckIcon, CopyIcon, ImagePlusIcon, TrashIcon } from './Icons'
 import { Modal } from './Modal'
 
 export interface CreateServerModalProps {
   open: boolean
   isPending: boolean
   onClose: () => void
-  onSubmit: (payload: { name: string; iconUrl: string | null }) => Promise<void>
+  onSubmit: (payload: { name: string; iconUrl: string | null; iconFile?: File | null }) => Promise<void>
 }
 
 function CreateServerForm({
@@ -26,10 +28,47 @@ function CreateServerForm({
 }: Omit<CreateServerModalProps, 'open'>) {
   const nameId = useId()
   const iconId = useId()
+  const iconFileId = useId()
   const errorId = useId()
+  const iconFileRef = useRef<HTMLInputElement | null>(null)
   const [name, setName] = useState('')
   const [iconUrl, setIconUrl] = useState('')
+  const [iconFile, setIconFile] = useState<File | null>(null)
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) {
+        URL.revokeObjectURL(previewUrl)
+      }
+    }
+  }, [previewUrl])
+
+  function handleSelectIconFile(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    const err = validateAttachmentFile(file)
+    if (err) {
+      setError(err)
+      return
+    }
+    setError(null)
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl)
+    }
+    setIconFile(file)
+    setPreviewUrl(URL.createObjectURL(file))
+  }
+
+  function handleClearIconFile() {
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl)
+    }
+    setIconFile(null)
+    setPreviewUrl(null)
+  }
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -44,7 +83,8 @@ function CreateServerForm({
     try {
       await onSubmit({
         name: parsed.data.name,
-        iconUrl: parsed.data.iconUrl ? parsed.data.iconUrl : null,
+        iconUrl: iconFile ? null : parsed.data.iconUrl ? parsed.data.iconUrl : null,
+        iconFile,
       })
       onClose()
     } catch (err) {
@@ -60,6 +100,52 @@ function CreateServerForm({
           <span>{error}</span>
         </div>
       )}
+
+      <div className="ws-guild-icon-picker">
+        <div className="ws-guild-icon-preview" aria-hidden="true">
+          <Avatar
+            src={previewUrl ?? (iconUrl.trim() || null)}
+            label={name.trim() || 'LF'}
+            alt={name.trim() || 'Biểu tượng server'}
+            size={64}
+            className="ws-server-avatar"
+          />
+        </div>
+        <div className="ws-guild-icon-controls">
+          <input
+            ref={iconFileRef}
+            id={iconFileId}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            className="sr-only"
+            onChange={handleSelectIconFile}
+            aria-label="Chọn ảnh đại diện server"
+          />
+          <div className="ws-guild-icon-btns">
+            <button
+              type="button"
+              className="ws-btn ws-btn-ghost ws-btn-icon-text"
+              disabled={isPending}
+              onClick={() => iconFileRef.current?.click()}
+            >
+              <ImagePlusIcon width={16} height={16} />
+              <span>{iconFile ? 'Đổi ảnh server' : 'Chọn ảnh server'}</span>
+            </button>
+            {iconFile && (
+              <button
+                type="button"
+                className="ws-btn ws-btn-ghost ws-btn-icon-text"
+                disabled={isPending}
+                onClick={handleClearIconFile}
+              >
+                <TrashIcon width={15} height={15} />
+                <span>Bỏ ảnh</span>
+              </button>
+            )}
+          </div>
+          <p className="ws-guild-icon-hint">PNG, JPEG, WebP hoặc GIF (tối đa 5 MB).</p>
+        </div>
+      </div>
 
       <div className="ws-field">
         <label className="ws-label" htmlFor={nameId}>
@@ -78,19 +164,21 @@ function CreateServerForm({
         />
       </div>
 
-      <div className="ws-field">
-        <label className="ws-label" htmlFor={iconId}>
-          Icon URL (tùy chọn)
-        </label>
-        <input
-          id={iconId}
-          type="url"
-          className="ws-input"
-          placeholder="https://example.com/icon.png"
-          value={iconUrl}
-          onChange={(e) => setIconUrl(e.target.value)}
-        />
-      </div>
+      {!iconFile && (
+        <div className="ws-field">
+          <label className="ws-label" htmlFor={iconId}>
+            Hoặc dán Icon URL (tùy chọn)
+          </label>
+          <input
+            id={iconId}
+            type="url"
+            className="ws-input"
+            placeholder="https://example.com/icon.png"
+            value={iconUrl}
+            onChange={(e) => setIconUrl(e.target.value)}
+          />
+        </div>
+      )}
 
       <div className="ws-modal-footer">
         <button type="button" className="ws-btn ws-btn-ghost" onClick={onClose} disabled={isPending}>
@@ -123,6 +211,7 @@ export interface EditServerModalProps {
   isPending: boolean
   onClose: () => void
   onSubmit: (guildId: string, payload: { name: string; iconUrl: string | null }) => Promise<void>
+  onUploadIcon: (guildId: string, file: File) => Promise<Guild>
 }
 
 function EditServerForm({
@@ -130,22 +219,61 @@ function EditServerForm({
   isPending,
   onClose,
   onSubmit,
+  onUploadIcon,
 }: {
   guild: Guild
   isPending: boolean
   onClose: () => void
   onSubmit: (guildId: string, payload: { name: string; iconUrl: string | null }) => Promise<void>
+  onUploadIcon: (guildId: string, file: File) => Promise<Guild>
 }) {
   const nameId = useId()
   const iconId = useId()
+  const iconFileId = useId()
   const errorId = useId()
+  const iconFileRef = useRef<HTMLInputElement | null>(null)
   const [name, setName] = useState(guild.name)
   const [iconUrl, setIconUrl] = useState(guild.iconUrl ?? '')
+  const [uploadingIcon, setUploadingIcon] = useState(false)
+  const [uploadStatus, setUploadStatus] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+
+  async function handleIconUpload(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+
+    setError(null)
+    setUploadStatus(null)
+    const validationErr = validateAttachmentFile(file)
+    if (validationErr) {
+      setError(validationErr)
+      return
+    }
+
+    setUploadingIcon(true)
+    try {
+      const updated = await onUploadIcon(guild.id, file)
+      setIconUrl(updated.iconUrl ?? '')
+      setUploadStatus('Đã cập nhật ảnh đại diện server.')
+    } catch (err) {
+      setError(formatWorkspaceError(err))
+    } finally {
+      setUploadingIcon(false)
+    }
+  }
+
+  async function handleRemoveIcon() {
+    setError(null)
+    setUploadStatus(null)
+    setIconUrl('')
+    setUploadStatus('Đã gỡ ảnh. Nhấn "Lưu thay đổi" để áp dụng.')
+  }
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     setError(null)
+    setUploadStatus(null)
 
     const parsed = editGuildSchema.safeParse({ name, iconUrl })
     if (!parsed.success) {
@@ -173,6 +301,57 @@ function EditServerForm({
         </div>
       )}
 
+      {uploadStatus && (
+        <div className="ws-alert ws-alert-success" role="status" aria-live="polite">
+          <CheckIcon />
+          <span>{uploadStatus}</span>
+        </div>
+      )}
+
+      <div className="ws-guild-icon-picker">
+        <div className="ws-guild-icon-preview" aria-hidden="true">
+          <Avatar
+            src={iconUrl.trim() || null}
+            label={name.trim() || guild.name}
+            alt={name.trim() || guild.name}
+            size={64}
+            className="ws-server-avatar"
+          />
+        </div>
+        <div className="ws-guild-icon-controls">
+          <input
+            ref={iconFileRef}
+            id={iconFileId}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            className="sr-only"
+            onChange={(e) => void handleIconUpload(e)}
+            aria-label="Chọn tệp ảnh đại diện server"
+          />
+          <div className="ws-guild-icon-btns">
+            <button
+              type="button"
+              className="ws-btn ws-btn-primary ws-btn-icon-text"
+              disabled={uploadingIcon || isPending}
+              onClick={() => iconFileRef.current?.click()}
+            >
+              <ImagePlusIcon width={16} height={16} />
+              <span>{uploadingIcon ? 'Đang tải...' : 'Tải ảnh server'}</span>
+            </button>
+            <button
+              type="button"
+              className="ws-btn ws-btn-ghost ws-btn-icon-text"
+              disabled={uploadingIcon || isPending || !iconUrl.trim()}
+              onClick={() => void handleRemoveIcon()}
+            >
+              <TrashIcon width={15} height={15} />
+              <span>Xóa ảnh</span>
+            </button>
+          </div>
+          <p className="ws-guild-icon-hint">Hỗ trợ PNG, JPEG, WebP hoặc GIF (tối đa 5 MB).</p>
+        </div>
+      </div>
+
       <div className="ws-field">
         <label className="ws-label" htmlFor={nameId}>
           Tên server
@@ -195,7 +374,7 @@ function EditServerForm({
         </label>
         <input
           id={iconId}
-          type="url"
+          type="text"
           className="ws-input"
           placeholder="https://example.com/icon.png"
           value={iconUrl}
@@ -204,10 +383,10 @@ function EditServerForm({
       </div>
 
       <div className="ws-modal-footer">
-        <button type="button" className="ws-btn ws-btn-ghost" onClick={onClose} disabled={isPending}>
+        <button type="button" className="ws-btn ws-btn-ghost" onClick={onClose} disabled={isPending || uploadingIcon}>
           Hủy
         </button>
-        <button type="submit" className="ws-btn ws-btn-primary" disabled={isPending}>
+        <button type="submit" className="ws-btn ws-btn-primary" disabled={isPending || uploadingIcon}>
           {isPending ? 'Đang lưu...' : 'Lưu thay đổi'}
         </button>
       </div>
@@ -215,7 +394,14 @@ function EditServerForm({
   )
 }
 
-export function EditServerModal({ open, guild, isPending, onClose, onSubmit }: EditServerModalProps) {
+export function EditServerModal({
+  open,
+  guild,
+  isPending,
+  onClose,
+  onSubmit,
+  onUploadIcon,
+}: EditServerModalProps) {
   return (
     <Modal open={open} onClose={onClose} title="Chỉnh sửa server" subtitle="Cập nhật tên hoặc ảnh đại diện của server.">
       {open && guild && (
@@ -225,6 +411,7 @@ export function EditServerModal({ open, guild, isPending, onClose, onSubmit }: E
           isPending={isPending}
           onClose={onClose}
           onSubmit={onSubmit}
+          onUploadIcon={onUploadIcon}
         />
       )}
     </Modal>

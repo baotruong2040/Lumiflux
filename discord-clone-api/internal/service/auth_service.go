@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/mail"
-	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -41,11 +40,15 @@ type UpdateProfileInput struct {
 
 // AuthService orchestrates user registration, authentication, token rotation, and profile updates.
 type AuthService struct {
-	users      domain.UserRepository
-	tokens     domain.TokenStore
-	hasher     domain.PasswordHasher
-	jwt        domain.TokenManager
-	refreshTTL time.Duration
+	users         domain.UserRepository
+	tokens        domain.TokenStore
+	hasher        domain.PasswordHasher
+	jwt           domain.TokenManager
+	refreshTTL    time.Duration
+	media         *MediaService
+	guilds        domain.GuildRepository
+	dms           domain.DMRepository
+	userPublisher domain.UserEventPublisher
 }
 
 // NewAuthService constructs an AuthService with its domain dependencies.
@@ -63,6 +66,25 @@ func NewAuthService(
 		jwt:        jwt,
 		refreshTTL: refreshTTL,
 	}
+}
+
+// WithMedia enables validated avatar image uploads and cleanup via MediaService.
+func (s *AuthService) WithMedia(media *MediaService) *AuthService {
+	s.media = media
+	return s
+}
+
+// WithRealtime enables USER_UPDATE event publishing to shared guilds and DM peers.
+func (s *AuthService) WithRealtime(guilds domain.GuildRepository, dms domain.DMRepository, pub domain.UserEventPublisher) *AuthService {
+	s.guilds = guilds
+	s.dms = dms
+	s.userPublisher = pub
+	return s
+}
+
+// MaxAvatarBytes returns the maximum allowed avatar upload size in bytes.
+func (s *AuthService) MaxAvatarBytes() int64 {
+	return s.media.MaxBytes()
 }
 
 // Register validates user details, hashes the password, creates the account, and issues tokens.
@@ -175,6 +197,15 @@ func (s *AuthService) GetMe(ctx context.Context, userID uuid.UUID) (*domain.User
 
 // UpdateMe validates and persists profile updates for userID.
 func (s *AuthService) UpdateMe(ctx context.Context, userID uuid.UUID, input UpdateProfileInput) (*domain.User, error) {
+	var oldAvatarURL *string
+	if input.AvatarURLSet && s.media != nil {
+		existing, err := s.users.GetByID(ctx, userID)
+		if err != nil {
+			return nil, err
+		}
+		oldAvatarURL = existing.AvatarURL
+	}
+
 	params := domain.UpdateUserParams{
 		AvatarURLSet: input.AvatarURLSet,
 	}
@@ -192,14 +223,85 @@ func (s *AuthService) UpdateMe(ctx context.Context, userID uuid.UUID, input Upda
 		if trimmed == "" {
 			params.AvatarURL = nil
 		} else {
-			if len(trimmed) > 2048 || !isValidHTTPURL(trimmed) {
-				return nil, domain.NewError(domain.ErrValidation, "VALIDATION_ERROR", "avatarUrl must be a valid http or https URL")
+			if !isValidMediaOrHTTPURL(trimmed, MediaKindUsers) {
+				return nil, domain.NewError(domain.ErrValidation, "VALIDATION_ERROR", "avatarUrl must be a valid http/https URL or managed user media path")
 			}
 			params.AvatarURL = &trimmed
 		}
 	}
 
-	return s.users.Update(ctx, userID, params)
+	updated, err := s.users.Update(ctx, userID, params)
+	if err != nil {
+		return nil, err
+	}
+
+	if input.AvatarURLSet && oldAvatarURL != nil {
+		if updated.AvatarURL == nil || *updated.AvatarURL != *oldAvatarURL {
+			s.media.DeleteManagedURL(ctx, oldAvatarURL)
+		}
+	}
+
+	s.publishUserUpdate(ctx, *updated)
+	return updated, nil
+}
+
+// UploadAvatar validates an uploaded image, stores it in ObjectStore, updates avatar_url, and broadcasts USER_UPDATE.
+func (s *AuthService) UploadAvatar(ctx context.Context, userID uuid.UUID, data []byte) (*domain.User, error) {
+	if s.media == nil {
+		return nil, domain.NewError(domain.ErrValidation, "VALIDATION_ERROR", "avatar uploads are not enabled")
+	}
+
+	existing, err := s.users.GetByID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	publicURL, storageKey, err := s.media.StoreAvatar(ctx, MediaKindUsers, userID, data)
+	if err != nil {
+		return nil, err
+	}
+
+	updated, err := s.users.Update(ctx, userID, domain.UpdateUserParams{
+		AvatarURL:    &publicURL,
+		AvatarURLSet: true,
+	})
+	if err != nil {
+		s.media.DeleteObject(ctx, storageKey)
+		return nil, err
+	}
+
+	if existing.AvatarURL != nil && *existing.AvatarURL != publicURL {
+		s.media.DeleteManagedURL(ctx, existing.AvatarURL)
+	}
+
+	s.publishUserUpdate(ctx, *updated)
+	return updated, nil
+}
+
+func (s *AuthService) publishUserUpdate(ctx context.Context, user domain.User) {
+	if s.userPublisher == nil {
+		return
+	}
+	var guildIDs []uuid.UUID
+	if s.guilds != nil {
+		if guilds, err := s.guilds.ListByUser(ctx, user.ID); err == nil {
+			guildIDs = make([]uuid.UUID, 0, len(guilds))
+			for _, g := range guilds {
+				guildIDs = append(guildIDs, g.ID)
+			}
+		}
+	}
+	userIDs := []uuid.UUID{user.ID}
+	if s.dms != nil {
+		if dms, err := s.dms.ListByUser(ctx, user.ID); err == nil {
+			for _, dm := range dms {
+				if dm.Peer.ID != uuid.Nil {
+					userIDs = append(userIDs, dm.Peer.ID)
+				}
+			}
+		}
+	}
+	s.userPublisher.PublishUserUpdate(ctx, guildIDs, userIDs, user)
 }
 
 func (s *AuthService) issueTokens(ctx context.Context, user domain.User) (*domain.AuthResult, error) {
@@ -256,12 +358,4 @@ func isValidEmail(email string) bool {
 		return false
 	}
 	return true
-}
-
-func isValidHTTPURL(raw string) bool {
-	u, err := url.ParseRequestURI(raw)
-	if err != nil {
-		return false
-	}
-	return (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }

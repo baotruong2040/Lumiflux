@@ -4,7 +4,11 @@ import path from 'node:path'
 import test from 'node:test'
 import { storage } from '../src/core/platform/storage.ts'
 import { PRESET_THEMES } from '../src/theme/applyTheme.ts'
-import { THEME_STORAGE_KEY, useThemeStore } from '../src/theme/themeStore.ts'
+import {
+  THEME_STORAGE_KEY,
+  resolveInitialThemeState,
+  useThemeStore,
+} from '../src/theme/themeStore.ts'
 
 function extractThemeBlocks(css: string): Record<string, string> {
   const blocks: Record<string, string> = {}
@@ -157,6 +161,8 @@ test('All shipped theme presets satisfy WCAG AA text (>= 4.5:1) and non-text (>=
 
 test('themeStore switches presets, toggles dark/light, and persists choice', () => {
   storage.clear()
+  assert.equal(resolveInitialThemeState().theme, 'steam-blue')
+
   useThemeStore.getState().setTheme('lumiflux-dark')
   assert.equal(useThemeStore.getState().theme, 'lumiflux-dark')
   assert.equal(storage.getItem(THEME_STORAGE_KEY), 'lumiflux-dark')
@@ -165,7 +171,7 @@ test('themeStore switches presets, toggles dark/light, and persists choice', () 
   assert.equal(useThemeStore.getState().theme, 'lumiflux-light')
   assert.equal(storage.getItem(THEME_STORAGE_KEY), 'lumiflux-light')
 
-  useThemeStore.getState().setTheme('steam-blue')
+  useThemeStore.getState().toggleTheme()
   assert.equal(useThemeStore.getState().theme, 'steam-blue')
   assert.equal(storage.getItem(THEME_STORAGE_KEY), 'steam-blue')
 
@@ -191,4 +197,37 @@ test('Frontend source files contain zero em dash characters (antislop R-02)', ()
       `Found forbidden em dash (—) in ${path.relative(process.cwd(), file)}`,
     )
   }
+})
+
+test('All CSS var(--...) references in src/ are defined', () => {
+  const srcRoot = path.resolve(process.cwd(), 'src')
+  const files = collectSourceFiles(srcRoot)
+  const defined = new Set<string>()
+  const cssFiles: string[] = []
+
+  for (const file of files) {
+    const content = fs.readFileSync(file, 'utf8')
+    if (file.endsWith('.css')) {
+      cssFiles.push(file)
+    }
+    for (const match of content.matchAll(/(--[a-zA-Z0-9-]+)\s*:/g)) {
+      defined.add(match[1])
+    }
+    for (const match of content.matchAll(/'(--[a-zA-Z0-9-]+)'/g)) {
+      defined.add(match[1])
+    }
+  }
+
+  const missing: string[] = []
+  for (const file of cssFiles) {
+    const content = fs.readFileSync(file, 'utf8')
+    for (const match of content.matchAll(/var\((--[a-zA-Z0-9-]+)/g)) {
+      const token = match[1]
+      if (!defined.has(token)) {
+        missing.push(`${path.relative(process.cwd(), file)}: ${token}`)
+      }
+    }
+  }
+
+  assert.deepEqual(missing, [], `Undefined CSS custom properties found:\n${missing.join('\n')}`)
 })

@@ -164,7 +164,9 @@ Phong bì JSON thống nhất: `{"t": "<EVENT_NAME>", "d": <PAYLOAD>}`.
   - `GUILD_MEMBER_ADD`: `{ guildId, user, role, nickname, joinedAt }`
   - `GUILD_MEMBER_UPDATE`: `{ guildId, userId, role }`
   - `GUILD_MEMBER_REMOVE`: `{ guildId, user }`
+  - `GUILD_UPDATE`: `{ guild: { id, name, iconUrl, ownerId, createdAt } }`
   - `GUILD_DELETE`: `{ guildId }`
+  - `USER_UPDATE`: `{ user: { id, username, displayName, avatarUrl } }`
   - `CHANNEL_CREATE` / `CHANNEL_UPDATE` / `CHANNEL_DELETE`: `{ guildId, channel }`
 - **Client → Server:**
   - `HEARTBEAT`: Gửi mỗi `heartbeatIntervalMs` (25 giây)

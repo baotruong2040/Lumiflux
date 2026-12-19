@@ -20,6 +20,7 @@ export function LoginPage() {
   const navigate = useNavigate()
   const loginAction = useAuthStore((s) => s.login)
   const theme = useThemeStore((s) => s.theme)
+  const customTheme = useThemeStore((s) => s.customTheme)
   const toggleTheme = useThemeStore((s) => s.toggleTheme)
 
   const loginInputRef = useRef<HTMLInputElement | null>(null)
@@ -70,7 +71,7 @@ export function LoginPage() {
     }
   }
 
-  const isLight = theme === 'lumiflux-light'
+  const isLight = theme === 'lumiflux-light' || (theme === 'custom' && customTheme?.base === 'light')
 
   return (
     <div className="auth-page">

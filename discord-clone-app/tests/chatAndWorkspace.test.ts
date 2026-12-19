@@ -43,6 +43,13 @@ test('workspaceHelpers validate schemas, reject unsafe URL schemes, extract invi
   assert.equal(createGuildSchema.safeParse({ name: 'Lumiflux HQ', iconUrl: '' }).success, true)
   assert.equal(createGuildSchema.safeParse({ name: '   ', iconUrl: '' }).success, false)
   assert.equal(optionalUrlSchema.safeParse('https://cdn.example.com/a.png').success, true)
+  assert.equal(
+    optionalUrlSchema.safeParse(
+      '/api/v1/media/guilds/01960000-0000-7000-8000-000000000001/01960000-0000-7000-8000-000000000002.png',
+    ).success,
+    true,
+  )
+  assert.equal(optionalUrlSchema.safeParse('/api/v1/media/guilds/../secret.png').success, false)
   assert.equal(optionalUrlSchema.safeParse('javascript:alert(1)').success, false)
   assert.equal(optionalUrlSchema.safeParse('ftp://files.example.com/a.png').success, false)
 

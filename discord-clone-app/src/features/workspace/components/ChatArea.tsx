@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import type { RefObject } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, RefObject } from 'react'
 import type { Channel, DMChannel, Guild, GuildMember, GuildRole, User } from '../../../core/api'
 import { gatewayClient } from '../../../core/gateway'
 import type { GatewayConnectionStatus } from '../../../core/gateway'
@@ -10,12 +10,13 @@ import { useChannelMessages } from '../../chat/hooks/useChannelMessages'
 import type { ChatMessage } from '../../chat/types'
 import { formatTypingText, useTypingStore } from '../../realtime/typingStore'
 import type { TypingEntry } from '../../realtime/typingStore'
-import { getInitials } from '../utils/workspaceHelpers'
+import { Avatar } from './Avatar'
 import {
   AlertCircleIcon,
   CloseIcon,
   HashIcon,
   MenuIcon,
+  MoreVerticalIcon,
   PanelLeftIcon,
   PlusIcon,
   RefreshIcon,
@@ -124,10 +125,74 @@ export function ChatArea({
     channelId: string
     message: ChatMessage
   } | null>(null)
+  const [memberMenu, setMemberMenu] = useState<{
+    userId: string
+    placement: 'above' | 'below'
+  } | null>(null)
+  const memberMenuRef = useRef<HTMLDivElement | null>(null)
+  const memberTriggerRefs = useRef<Map<string, HTMLButtonElement | null>>(new Map())
+
   const activeReplyTarget =
     replyState && activeChannelId && replyState.channelId === activeChannelId
       ? replyState.message
       : null
+
+  useEffect(() => {
+    if (!memberMenu) return
+    const activeUserId = memberMenu.userId
+    const firstItem = memberMenuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')
+    firstItem?.focus()
+
+    function handlePointerDown(e: PointerEvent) {
+      const target = e.target
+      if (memberMenuRef.current && target instanceof Node && memberMenuRef.current.contains(target)) {
+        return
+      }
+      setMemberMenu(null)
+    }
+
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        setMemberMenu(null)
+        memberTriggerRefs.current.get(activeUserId)?.focus()
+      }
+    }
+
+    document.addEventListener('pointerdown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [memberMenu])
+
+  function toggleMemberMenu(userId: string, event: ReactMouseEvent<HTMLButtonElement>) {
+    const triggerEl = event.currentTarget
+    setMemberMenu((prev) => {
+      if (prev?.userId === userId) return null
+      const rect = triggerEl.getBoundingClientRect()
+      const placement =
+        window.innerHeight - rect.bottom < 160 && rect.top > 140 ? 'above' : 'below'
+      return { userId, placement }
+    })
+  }
+
+  function handleMemberMenuKeyDown(e: ReactKeyboardEvent<HTMLDivElement>) {
+    const container = memberMenuRef.current
+    if (!container) return
+    const items = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+    if (items.length === 0) return
+    const currentIndex = items.findIndex((item) => item === document.activeElement)
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      items[(currentIndex + 1) % items.length]?.focus()
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      items[(currentIndex - 1 + items.length) % items.length]?.focus()
+    }
+  }
 
   const chat = useChannelMessages(activeChannelId, currentUser)
   const typingEntries = useTypingStore((s) =>
@@ -145,25 +210,24 @@ export function ChatArea({
       member.userId !== currentUser?.id
     const isPendingRole = updatingRoleUserId === member.userId
     const memberLabel = member.nickname || member.user.displayName
+    const isMenuOpen = memberMenu?.userId === member.userId
 
     return (
       <li
         key={member.userId}
-        className={`ws-member-item-stack ${member.online ? '' : 'ws-member-item-offline'}`}
+        className={`ws-member-item-stack ${member.online ? '' : 'ws-member-item-offline'} ${
+          isMenuOpen ? 'ws-member-item-menu-open' : ''
+        }`}
       >
         <div className="ws-member-row">
           <div className="ws-member-avatar">
-            {member.user.avatarUrl ? (
-              <img
-                src={member.user.avatarUrl}
-                alt={member.user.displayName}
-                width={34}
-                height={34}
-                className="ws-user-avatar-img"
-              />
-            ) : (
-              <span>{getInitials(member.user.displayName || member.user.username)}</span>
-            )}
+            <Avatar
+              src={member.user.avatarUrl}
+              label={member.user.displayName || member.user.username}
+              alt={member.user.displayName}
+              size={34}
+              className="ws-user-avatar-img"
+            />
             <span
               className={`ws-presence-dot ${
                 member.online ? 'ws-presence-online' : 'ws-presence-offline'
@@ -178,43 +242,88 @@ export function ChatArea({
           <span className={`ws-role-badge ws-role-${member.role}`}>
             {ROLE_LABELS[member.role]}
           </span>
-        </div>
 
-        {canEditTargetRole && (
-          <div className="ws-member-actions">
-            {member.role === 'member' ? (
-              <button
-                type="button"
-                className="ws-member-role-btn"
-                disabled={Boolean(updatingRoleUserId)}
-                onClick={() => onUpdateMemberRole?.(member, 'admin')}
-                aria-label={`Thăng ${memberLabel} lên Admin`}
-              >
-                {isPendingRole ? 'Đang lưu...' : 'Thăng Admin'}
-              </button>
-            ) : member.role === 'admin' ? (
-              <button
-                type="button"
-                className="ws-member-role-btn"
-                disabled={Boolean(updatingRoleUserId)}
-                onClick={() => onUpdateMemberRole?.(member, 'member')}
-                aria-label={`Hạ ${memberLabel} xuống Member`}
-              >
-                {isPendingRole ? 'Đang lưu...' : 'Hạ Member'}
-              </button>
-            ) : null}
-
-            <button
-              type="button"
-              className="ws-member-role-btn ws-member-role-btn-danger"
-              disabled={Boolean(updatingRoleUserId)}
-              onClick={() => onUpdateMemberRole?.(member, 'owner')}
-              aria-label={`Chuyển quyền Owner cho ${memberLabel}`}
+          {canEditTargetRole && (
+            <div
+              className="ws-member-menu-anchor"
+              ref={isMenuOpen ? memberMenuRef : undefined}
             >
-              Chuyển Owner
-            </button>
-          </div>
-        )}
+              <button
+                ref={(node) => {
+                  if (node) {
+                    memberTriggerRefs.current.set(member.userId, node)
+                  } else {
+                    memberTriggerRefs.current.delete(member.userId)
+                  }
+                }}
+                type="button"
+                className="ws-member-menu-trigger"
+                disabled={Boolean(updatingRoleUserId)}
+                onClick={(e) => toggleMemberMenu(member.userId, e)}
+                aria-label={`Quản lý vai trò của ${memberLabel}`}
+                aria-haspopup="menu"
+                aria-expanded={isMenuOpen}
+                title={isPendingRole ? 'Đang lưu...' : 'Quản lý vai trò'}
+              >
+                <MoreVerticalIcon width={16} height={16} />
+              </button>
+
+              {isMenuOpen && (
+                <div
+                  className={`ws-member-menu ${
+                    memberMenu?.placement === 'above' ? 'ws-member-menu-above' : ''
+                  }`}
+                  role="menu"
+                  aria-label={`Vai trò của ${memberLabel}`}
+                  onKeyDown={handleMemberMenuKeyDown}
+                >
+                  {member.role === 'member' ? (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="ws-member-menu-item"
+                      disabled={Boolean(updatingRoleUserId)}
+                      onClick={() => {
+                        setMemberMenu(null)
+                        onUpdateMemberRole?.(member, 'admin')
+                      }}
+                    >
+                      {isPendingRole ? 'Đang lưu...' : 'Thăng lên Admin'}
+                    </button>
+                  ) : member.role === 'admin' ? (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="ws-member-menu-item"
+                      disabled={Boolean(updatingRoleUserId)}
+                      onClick={() => {
+                        setMemberMenu(null)
+                        onUpdateMemberRole?.(member, 'member')
+                      }}
+                    >
+                      {isPendingRole ? 'Đang lưu...' : 'Hạ xuống Member'}
+                    </button>
+                  ) : null}
+
+                  <div className="ws-guild-menu-sep" role="separator" />
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="ws-member-menu-item ws-member-menu-danger"
+                    disabled={Boolean(updatingRoleUserId)}
+                    onClick={() => {
+                      setMemberMenu(null)
+                      onUpdateMemberRole?.(member, 'owner')
+                    }}
+                  >
+                    Chuyển quyền Owner
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </li>
     )
   }
@@ -461,9 +570,21 @@ export function ChatArea({
           )}
 
           {isDmMode ? (
-            <span className="ws-dm-header-at" aria-hidden="true">
-              @
-            </span>
+            activeDm ? (
+              <div className="ws-dm-header-avatar" aria-hidden="true">
+                <Avatar
+                  src={activeDm.peer.avatarUrl}
+                  label={dmDisplayLabel}
+                  alt={dmDisplayLabel}
+                  size={26}
+                  className="ws-user-avatar-img"
+                />
+              </div>
+            ) : (
+              <span className="ws-dm-header-at" aria-hidden="true">
+                @
+              </span>
+            )
           ) : (
             <HashIcon className="ws-chat-header-hash" />
           )}
@@ -568,6 +689,7 @@ export function ChatArea({
                 key={activeChannel.id}
                 guildName={listGuildLabel}
                 channel={activeChannel}
+                dmPeerAvatarUrl={isDmMode ? activeDm?.peer.avatarUrl ?? null : null}
                 currentUser={currentUser}
                 role={role}
                 messages={chat.messages}

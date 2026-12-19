@@ -23,6 +23,7 @@ export function RegisterPage() {
   const navigate = useNavigate()
   const registerAction = useAuthStore((s) => s.register)
   const theme = useThemeStore((s) => s.theme)
+  const customTheme = useThemeStore((s) => s.customTheme)
   const toggleTheme = useThemeStore((s) => s.toggleTheme)
 
   const usernameInputRef = useRef<HTMLInputElement | null>(null)
@@ -81,7 +82,7 @@ export function RegisterPage() {
     }
   }
 
-  const isLight = theme === 'lumiflux-light'
+  const isLight = theme === 'lumiflux-light' || (theme === 'custom' && customTheme?.base === 'light')
 
   return (
     <div className="auth-page">

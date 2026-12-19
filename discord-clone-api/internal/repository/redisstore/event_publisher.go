@@ -40,6 +40,7 @@ var (
 	_ domain.MessageEventPublisher  = (*EventPublisher)(nil)
 	_ domain.ChannelEventPublisher  = (*EventPublisher)(nil)
 	_ domain.GuildEventPublisher    = (*EventPublisher)(nil)
+	_ domain.UserEventPublisher     = (*EventPublisher)(nil)
 	_ domain.PresenceEventPublisher = (*EventPublisher)(nil)
 	_ domain.TypingEventPublisher   = (*EventPublisher)(nil)
 )
@@ -161,6 +162,22 @@ type guildMemberRemoveEventData struct {
 
 type guildDeleteEventData struct {
 	GuildID uuid.UUID `json:"guildId"`
+}
+
+type eventGuildPayload struct {
+	ID        uuid.UUID `json:"id"`
+	Name      string    `json:"name"`
+	IconURL   *string   `json:"iconUrl"`
+	OwnerID   uuid.UUID `json:"ownerId"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+type guildUpdateEventData struct {
+	Guild eventGuildPayload `json:"guild"`
+}
+
+type userUpdateEventData struct {
+	User eventPublicUser `json:"user"`
 }
 
 type presenceUpdateEventData struct {
@@ -389,11 +406,56 @@ func (p *EventPublisher) PublishGuildMemberRemove(ctx context.Context, guildID u
 	})
 }
 
+// PublishGuildUpdate broadcasts GUILD_UPDATE on guild:{guild.ID}.
+func (p *EventPublisher) PublishGuildUpdate(ctx context.Context, guild domain.Guild) {
+	p.publish(ctx, guild.ID, "GUILD_UPDATE", guildUpdateEventData{
+		Guild: eventGuildPayload{
+			ID:        guild.ID,
+			Name:      guild.Name,
+			IconURL:   guild.IconURL,
+			OwnerID:   guild.OwnerID,
+			CreatedAt: guild.CreatedAt,
+		},
+	})
+}
+
 // PublishGuildDelete broadcasts GUILD_DELETE on guild:{guildID}.
 func (p *EventPublisher) PublishGuildDelete(ctx context.Context, guildID uuid.UUID) {
 	p.publish(ctx, guildID, "GUILD_DELETE", guildDeleteEventData{
 		GuildID: guildID,
 	})
+}
+
+// PublishUserUpdate broadcasts USER_UPDATE to shared guilds and user channels (always including user.ID).
+func (p *EventPublisher) PublishUserUpdate(ctx context.Context, guildIDs []uuid.UUID, userIDs []uuid.UUID, user domain.User) {
+	if user.ID == uuid.Nil {
+		return
+	}
+	payload := userUpdateEventData{
+		User: eventPublicUser{
+			ID:          user.ID,
+			Username:    user.Username,
+			DisplayName: user.DisplayName,
+			AvatarURL:   user.AvatarURL,
+		},
+	}
+
+	seenGuilds := make(map[uuid.UUID]struct{}, len(guildIDs))
+	for _, gid := range guildIDs {
+		if gid == uuid.Nil {
+			continue
+		}
+		if _, dup := seenGuilds[gid]; dup {
+			continue
+		}
+		seenGuilds[gid] = struct{}{}
+		p.publish(ctx, gid, "USER_UPDATE", payload)
+	}
+
+	targets := make([]uuid.UUID, 0, len(userIDs)+1)
+	targets = append(targets, user.ID)
+	targets = append(targets, userIDs...)
+	p.publishToUsers(ctx, targets, "USER_UPDATE", payload)
 }
 
 // PublishPresenceUpdate broadcasts PRESENCE_UPDATE across each unique guildID in guildIDs.

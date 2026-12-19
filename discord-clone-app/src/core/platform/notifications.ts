@@ -12,6 +12,43 @@ export interface NotificationFilterInput {
   isDm: boolean
   isSelf: boolean
   isDocumentHidden: boolean
+  isWindowFocused?: boolean
+  isActiveChannel?: boolean
+}
+
+let focusTrackingInitialized = false
+let trackedWindowFocused = true
+
+function initWindowFocusTracking(): void {
+  if (focusTrackingInitialized || typeof window === 'undefined' || typeof document === 'undefined') {
+    return
+  }
+  focusTrackingInitialized = true
+  trackedWindowFocused =
+    !document.hidden && (typeof document.hasFocus === 'function' ? document.hasFocus() : true)
+
+  window.addEventListener('focus', () => {
+    trackedWindowFocused = !document.hidden
+  })
+  window.addEventListener('blur', () => {
+    trackedWindowFocused = false
+  })
+  document.addEventListener('visibilitychange', () => {
+    trackedWindowFocused =
+      !document.hidden && (typeof document.hasFocus === 'function' ? document.hasFocus() : true)
+  })
+}
+
+export function isAppWindowFocused(): boolean {
+  if (typeof document === 'undefined') {
+    return false
+  }
+  initWindowFocusTracking()
+  if (document.hidden) {
+    return false
+  }
+  const hasDocFocus = typeof document.hasFocus === 'function' ? document.hasFocus() : true
+  return hasDocFocus && trackedWindowFocused
 }
 
 interface TauriInternalsLike {
@@ -34,13 +71,16 @@ function hasWebNotification(): boolean {
 }
 
 export function shouldNotifyForMessage(input: NotificationFilterInput): boolean {
-  if (!input.enabled || input.isSelf || !input.isDocumentHidden) {
+  if (!input.enabled || input.isSelf) {
     return false
   }
   if (input.dmOnly && !input.isDm) {
     return false
   }
-  return true
+  const isFocused = input.isWindowFocused ?? !input.isDocumentHidden
+  const isBackgroundWindow = input.isDocumentHidden || !isFocused
+  const isDifferentChannel = input.isActiveChannel === false
+  return isBackgroundWindow || isDifferentChannel
 }
 
 export async function getNotificationPermission(): Promise<NotificationPermissionState> {

@@ -1,7 +1,7 @@
 import type { DMChannel, User } from '../../../core/api'
 import { isTauriRuntime } from '../../../core/platform'
 import { useThemeStore } from '../../../theme/themeStore'
-import { getInitials } from '../../workspace/utils/workspaceHelpers'
+import { Avatar } from '../../workspace/components/Avatar'
 import {
   AlertCircleIcon,
   CloseIcon,
@@ -126,17 +126,13 @@ export function DirectMessageSidebar({
                     aria-current={isActive ? 'page' : undefined}
                   >
                     <span className="ws-dm-peer-avatar" aria-hidden="true">
-                      {dm.peer.avatarUrl ? (
-                        <img
-                          src={dm.peer.avatarUrl}
-                          alt={peerLabel}
-                          width={32}
-                          height={32}
-                          className="ws-user-avatar-img"
-                        />
-                      ) : (
-                        <span>{getInitials(peerLabel)}</span>
-                      )}
+                      <Avatar
+                        src={dm.peer.avatarUrl}
+                        label={peerLabel}
+                        alt={peerLabel}
+                        size={32}
+                        className="ws-user-avatar-img"
+                      />
                     </span>
                     <span className="ws-dm-peer-names">
                       <span className="ws-dm-peer-display">{peerLabel}</span>
@@ -158,17 +154,13 @@ export function DirectMessageSidebar({
       <footer className="ws-user-panel">
         <div className="ws-user-meta">
           <div className="ws-user-avatar" aria-hidden="true">
-            {user?.avatarUrl ? (
-              <img
-                src={user.avatarUrl}
-                alt={user.displayName}
-                width={34}
-                height={34}
-                className="ws-user-avatar-img"
-              />
-            ) : (
-              <span>{getInitials(user?.displayName ?? user?.username ?? 'U')}</span>
-            )}
+            <Avatar
+              src={user?.avatarUrl}
+              label={user?.displayName ?? user?.username ?? 'U'}
+              alt={user?.displayName}
+              size={34}
+              className="ws-user-avatar-img"
+            />
             <span className="ws-presence-dot ws-presence-online" />
           </div>
           <div className="ws-user-names">

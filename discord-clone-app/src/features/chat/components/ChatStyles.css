@@ -164,6 +164,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
   flex-shrink: 0;
   margin-top: 2px;
 }
@@ -447,6 +448,85 @@
   font-size: 11px;
 }
 
+.chat-mobile-actions-anchor {
+  display: none;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.chat-mobile-actions-trigger {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.chat-mobile-actions-trigger:hover,
+.chat-mobile-actions-trigger-open {
+  background-color: var(--bg-modifier-active);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.chat-mobile-actions-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 35;
+  min-width: 176px;
+  max-width: calc(100vw - 24px);
+  padding: 6px;
+  background-color: var(--bg-floating);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-elevation-high);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.chat-mobile-actions-menu-above {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+
+.chat-mobile-menu-item {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+}
+
+.chat-mobile-menu-item:hover,
+.chat-mobile-menu-item:focus-visible {
+  background-color: var(--bg-modifier-hover);
+}
+
+.chat-mobile-menu-item-danger {
+  color: var(--status-danger-text);
+}
+
+.chat-mobile-menu-item-danger:hover,
+.chat-mobile-menu-item-danger:focus-visible {
+  background-color: var(--status-danger-bg);
+}
+
 @media (hover: none), (max-width: 719px) {
   .chat-list-scroll {
     padding: 12px 12px 10px;
@@ -454,13 +534,13 @@
 
   .chat-message-item {
     gap: 10px;
-    padding: 8px;
-    flex-wrap: wrap;
+    padding: 8px 4px 8px 8px;
   }
 
   .chat-message-body {
-    flex: 1 1 calc(100% - 56px);
+    flex: 1 1 auto;
     min-width: 0;
+    padding-right: 40px;
   }
 
   .chat-message-grouped {
@@ -469,17 +549,25 @@
   }
 
   .chat-message-toolbar {
-    position: static;
-    flex: 0 0 auto;
-    width: calc(100% - 48px);
-    margin-left: 48px;
-    justify-content: flex-start;
-    box-shadow: none;
-    background-color: transparent;
-    border: none;
-    padding: 2px 0 0;
-    opacity: 1;
-    pointer-events: auto;
+    display: none;
+  }
+
+  .chat-mobile-actions-anchor {
+    display: flex;
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    z-index: 10;
+  }
+
+  .chat-emoji-popover-floating {
+    top: 44px;
+    right: 4px;
+  }
+
+  .chat-emoji-popover-floating.chat-emoji-popover-above {
+    top: auto;
+    bottom: calc(100% + 4px);
   }
 
   .chat-typing-slot {
@@ -632,7 +720,7 @@
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
-  z-index: 30;
+  z-index: 35;
   display: grid;
   grid-template-columns: repeat(4, minmax(36px, 1fr));
   gap: 4px;
@@ -643,6 +731,11 @@
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-elevation-high);
+}
+
+.chat-emoji-popover-floating {
+  top: 28px;
+  right: 10px;
 }
 
 .chat-emoji-popover.chat-emoji-popover-above {
@@ -705,12 +798,12 @@
 
 .chat-reaction-chip:hover:not(:disabled) {
   background-color: var(--bg-modifier-hover);
-  border-color: var(--accent-primary);
+  border-color: var(--accent-beam);
 }
 
 .chat-reaction-chip-me {
-  background-color: color-mix(in srgb, var(--accent-primary) 16%, var(--bg-primary));
-  border-color: var(--accent-primary);
+  background-color: color-mix(in srgb, var(--accent-beam) 16%, var(--bg-primary));
+  border-color: var(--accent-beam);
   color: var(--text-primary);
   font-weight: 700;
 }

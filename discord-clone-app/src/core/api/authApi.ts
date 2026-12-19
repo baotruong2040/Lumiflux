@@ -44,4 +44,10 @@ export const authApi = {
   updateMe(payload: UpdateMeRequest): Promise<User> {
     return httpClient.patch<User>('/api/v1/users/@me', payload)
   },
+
+  uploadAvatar(file: File): Promise<User> {
+    const formData = new FormData()
+    formData.append('file', file)
+    return httpClient.post<User>('/api/v1/users/@me/avatar', formData)
+  },
 }

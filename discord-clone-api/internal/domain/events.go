@@ -27,6 +27,7 @@ func (NoopChannelEventPublisher) PublishChannelDelete(_ context.Context, _ uuid.
 
 // GuildEventPublisher emits realtime guild membership and deletion events (ADR-003, ADR-007).
 type GuildEventPublisher interface {
+	PublishGuildUpdate(ctx context.Context, guild Guild)
 	PublishGuildMemberAdd(ctx context.Context, guildID uuid.UUID, member GuildMember)
 	PublishGuildMemberUpdate(ctx context.Context, guildID, userID uuid.UUID, role Role)
 	PublishGuildMemberRemove(ctx context.Context, guildID uuid.UUID, user User)
@@ -35,6 +36,9 @@ type GuildEventPublisher interface {
 
 // NoopGuildEventPublisher is used when realtime guild broadcasting is disabled.
 type NoopGuildEventPublisher struct{}
+
+// PublishGuildUpdate is a no-op placeholder.
+func (NoopGuildEventPublisher) PublishGuildUpdate(_ context.Context, _ Guild) {}
 
 // PublishGuildMemberAdd is a no-op placeholder.
 func (NoopGuildEventPublisher) PublishGuildMemberAdd(_ context.Context, _ uuid.UUID, _ GuildMember) {
@@ -76,4 +80,16 @@ func (NoopTypingEventPublisher) PublishUserTyping(_ context.Context, _, _, _ uui
 
 // PublishDMUserTyping is a no-op placeholder.
 func (NoopTypingEventPublisher) PublishDMUserTyping(_ context.Context, _ []uuid.UUID, _, _ uuid.UUID, _ string, _ int64) {
+}
+
+// UserEventPublisher emits realtime user profile update events to shared guilds and DM peers.
+type UserEventPublisher interface {
+	PublishUserUpdate(ctx context.Context, guildIDs []uuid.UUID, userIDs []uuid.UUID, user User)
+}
+
+// NoopUserEventPublisher is used when realtime user profile broadcasting is disabled.
+type NoopUserEventPublisher struct{}
+
+// PublishUserUpdate is a no-op placeholder.
+func (NoopUserEventPublisher) PublishUserUpdate(_ context.Context, _ []uuid.UUID, _ []uuid.UUID, _ User) {
 }

@@ -1,6 +1,8 @@
 package controller
 
 import (
+	"errors"
+	"io"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -68,4 +70,66 @@ func (ctrl *UserController) UpdateMe(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, dto.ToUserResponse(*user))
+}
+
+// UploadAvatar handles POST /api/v1/users/@me/avatar (multipart form field "file").
+func (ctrl *UserController) UploadAvatar(c *gin.Context) {
+	userID, ok := ctrl.extractUserID(c)
+	if !ok {
+		WriteErrorStatus(c, http.StatusUnauthorized, "UNAUTHORIZED", "authentication required")
+		return
+	}
+
+	data, ok := readMultipartImage(c, ctrl.auth.MaxAvatarBytes())
+	if !ok {
+		return
+	}
+
+	user, err := ctrl.auth.UploadAvatar(c.Request.Context(), userID, data)
+	if err != nil {
+		WriteError(c, err)
+		return
+	}
+
+	c.JSON(http.StatusOK, dto.ToUserResponse(*user))
+}
+
+func readMultipartImage(c *gin.Context, maxBytes int64) ([]byte, bool) {
+	if maxBytes <= 0 {
+		maxBytes = 5 * 1024 * 1024
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes+128*1024)
+
+	fileHeader, err := c.FormFile("file")
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			WriteErrorStatus(c, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "image exceeds maximum size limit")
+			return nil, false
+		}
+		WriteErrorStatus(c, http.StatusBadRequest, "VALIDATION_ERROR", "multipart field 'file' is required")
+		return nil, false
+	}
+	if fileHeader.Size > maxBytes {
+		WriteErrorStatus(c, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "image exceeds maximum size limit")
+		return nil, false
+	}
+
+	f, err := fileHeader.Open()
+	if err != nil {
+		WriteErrorStatus(c, http.StatusBadRequest, "VALIDATION_ERROR", "unable to read uploaded file")
+		return nil, false
+	}
+	defer func() { _ = f.Close() }()
+
+	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	if err != nil {
+		WriteErrorStatus(c, http.StatusBadRequest, "VALIDATION_ERROR", "failed to read uploaded file bytes")
+		return nil, false
+	}
+	if int64(len(data)) > maxBytes {
+		WriteErrorStatus(c, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "image exceeds maximum size limit")
+		return nil, false
+	}
+	return data, true
 }

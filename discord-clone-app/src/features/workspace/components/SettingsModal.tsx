@@ -1,5 +1,7 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ChangeEvent, FormEvent, KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { authApi, validateAttachmentFile } from '../../../core/api'
 import {
   getNotificationPermission,
   requestNotificationPermission,
@@ -10,13 +12,17 @@ import { shouldDisablePixelCursor } from '../../../cursor/cursorManifest'
 import type { CursorPackId } from '../../../cursor/cursorManifest'
 import { useCursorStore } from '../../../cursor/cursorStore'
 import {
+  DEFAULT_THEME,
   PRESET_THEME_METADATA,
   exportThemeJson,
 } from '../../../theme/applyTheme'
 import type { PresetThemeId } from '../../../theme/applyTheme'
 import { useThemeStore } from '../../../theme/themeStore'
+import { useAuthStore } from '../../auth/store/authStore'
 import { useNotificationStore } from '../../notifications/notificationStore'
-import { AlertCircleIcon, CheckIcon } from './Icons'
+import { formatWorkspaceError } from '../utils/workspaceHelpers'
+import { Avatar } from './Avatar'
+import { AlertCircleIcon, CheckIcon, ImagePlusIcon, TrashIcon } from './Icons'
 import { Modal } from './Modal'
 import './SettingsModal.css'
 
@@ -25,7 +31,7 @@ export interface SettingsModalProps {
   onClose: () => void
 }
 
-type SettingsTabId = 'appearance' | 'cursor' | 'notifications'
+type SettingsTabId = 'account' | 'appearance' | 'cursor' | 'notifications'
 
 function buildSampleCustomJson(preset: PresetThemeId): string {
   const meta = PRESET_THEME_METADATA.find((p) => p.id === preset)
@@ -41,18 +47,32 @@ function queryMedia(query: string): boolean {
 }
 
 function SettingsModalBody() {
+  const queryClient = useQueryClient()
+  const tabIdAccount = useId()
+  const panelIdAccount = useId()
   const tabIdAppearance = useId()
   const panelIdAppearance = useId()
   const tabIdCursor = useId()
   const panelIdCursor = useId()
   const tabIdNotifications = useId()
   const panelIdNotifications = useId()
+  const displayNameInputId = useId()
+  const avatarFileInputId = useId()
+  const avatarFileInputRef = useRef<HTMLInputElement | null>(null)
   const jsonInputId = useId()
   const fileInputId = useId()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const tabListRef = useRef<HTMLDivElement | null>(null)
 
-  const [activeTab, setActiveTab] = useState<SettingsTabId>('appearance')
+  const [activeTab, setActiveTab] = useState<SettingsTabId>('account')
+
+  const user = useAuthStore((s) => s.user)
+  const setUser = useAuthStore((s) => s.setUser)
+  const [displayNameDraft, setDisplayNameDraft] = useState(user?.displayName ?? '')
+  const [profileSaving, setProfileSaving] = useState(false)
+  const [avatarBusy, setAvatarBusy] = useState(false)
+  const [accountError, setAccountError] = useState<string | null>(null)
+  const [accountStatus, setAccountStatus] = useState<string | null>(null)
 
   const theme = useThemeStore((s) => s.theme)
   const customTheme = useThemeStore((s) => s.customTheme)
@@ -90,12 +110,18 @@ function SettingsModalBody() {
   const [jsonDraft, setJsonDraft] = useState<string>(() =>
     customTheme
       ? JSON.stringify(customTheme, null, 2)
-      : buildSampleCustomJson(theme === 'custom' ? 'lumiflux-dark' : theme),
+      : buildSampleCustomJson(theme === 'custom' ? DEFAULT_THEME : theme),
   )
   const [errors, setErrors] = useState<string[]>([])
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
 
   const tabs: Array<{ id: SettingsTabId; label: string; tabId: string; panelId: string }> = [
+    {
+      id: 'account',
+      label: 'Tài khoản',
+      tabId: tabIdAccount,
+      panelId: panelIdAccount,
+    },
     {
       id: 'appearance',
       label: 'Giao diện',
@@ -138,6 +164,86 @@ function SettingsModalBody() {
         setActiveTab(nextTab.id)
       }
       tabEls[nextIdx]?.focus()
+    }
+  }
+
+  async function handleAvatarUpload(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+
+    setAccountError(null)
+    setAccountStatus(null)
+    const validationErr = validateAttachmentFile(file)
+    if (validationErr) {
+      setAccountError(validationErr)
+      return
+    }
+
+    setAvatarBusy(true)
+    try {
+      const updated = await authApi.uploadAvatar(file)
+      setUser(updated)
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['members'] }),
+        queryClient.invalidateQueries({ queryKey: ['dms'] }),
+      ])
+      setAccountStatus('Đã cập nhật ảnh đại diện.')
+    } catch (err) {
+      setAccountError(formatWorkspaceError(err))
+    } finally {
+      setAvatarBusy(false)
+    }
+  }
+
+  async function handleAvatarRemove() {
+    if (!user?.avatarUrl) return
+    setAccountError(null)
+    setAccountStatus(null)
+    setAvatarBusy(true)
+    try {
+      const updated = await authApi.updateMe({ avatarUrl: null })
+      setUser(updated)
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['members'] }),
+        queryClient.invalidateQueries({ queryKey: ['dms'] }),
+      ])
+      setAccountStatus('Đã xóa ảnh đại diện.')
+    } catch (err) {
+      setAccountError(formatWorkspaceError(err))
+    } finally {
+      setAvatarBusy(false)
+    }
+  }
+
+  async function handleProfileSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    setAccountError(null)
+    setAccountStatus(null)
+    const trimmed = displayNameDraft.trim()
+    if (!trimmed) {
+      setAccountError('Tên hiển thị không được để trống.')
+      return
+    }
+    if ([...trimmed].length > 64) {
+      setAccountError('Tên hiển thị tối đa 64 ký tự.')
+      return
+    }
+
+    setProfileSaving(true)
+    try {
+      const updated = await authApi.updateMe({ displayName: trimmed })
+      setUser(updated)
+      setDisplayNameDraft(updated.displayName)
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['members'] }),
+        queryClient.invalidateQueries({ queryKey: ['dms'] }),
+      ])
+      setAccountStatus('Đã lưu thông tin hồ sơ.')
+    } catch (err) {
+      setAccountError(formatWorkspaceError(err))
+    } finally {
+      setProfileSaving(false)
     }
   }
 
@@ -195,7 +301,7 @@ function SettingsModalBody() {
     const exportText =
       theme === 'custom' && customTheme
         ? JSON.stringify(customTheme, null, 2)
-        : buildSampleCustomJson(theme === 'custom' ? 'lumiflux-dark' : theme)
+        : buildSampleCustomJson(theme === 'custom' ? DEFAULT_THEME : theme)
 
     setJsonDraft(exportText)
     try {
@@ -217,8 +323,8 @@ function SettingsModalBody() {
   function handleResetDefault() {
     setErrors([])
     resetCustomTheme()
-    setJsonDraft(buildSampleCustomJson('lumiflux-dark'))
-    setStatusMessage('Đã khôi phục về giao diện Obsidian mặc định.')
+    setJsonDraft(buildSampleCustomJson(DEFAULT_THEME))
+    setStatusMessage('Đã khôi phục về giao diện Steam Blue mặc định.')
   }
 
   function handleSelectCursor(nextPack: CursorPackId) {
@@ -282,6 +388,114 @@ function SettingsModalBody() {
           )
         })}
       </div>
+
+      {activeTab === 'account' && (
+        <div
+          id={panelIdAccount}
+          role="tabpanel"
+          aria-labelledby={tabIdAccount}
+          className="ws-settings-section"
+        >
+          <div>
+            <h3 className="ws-settings-heading">Hồ sơ tài khoản</h3>
+            <p className="ws-settings-desc">
+              Cập nhật ảnh đại diện và tên hiển thị của bạn trên toàn bộ máy chủ và tin nhắn trực
+              tiếp.
+            </p>
+          </div>
+
+          {accountError && (
+            <div className="ws-alert ws-alert-danger" role="alert">
+              <AlertCircleIcon />
+              <span>{accountError}</span>
+            </div>
+          )}
+
+          {accountStatus && (
+            <div className="ws-alert ws-alert-success" role="status" aria-live="polite">
+              <CheckIcon />
+              <span>{accountStatus}</span>
+            </div>
+          )}
+
+          <div className="ws-avatar-card">
+            <div className="ws-avatar-preview-circle" aria-hidden="true">
+              <Avatar
+                src={user?.avatarUrl}
+                label={user?.displayName ?? user?.username ?? 'U'}
+                alt={user?.displayName}
+                size={72}
+                className="ws-avatar-preview-img"
+              />
+            </div>
+
+            <div className="ws-avatar-card-body">
+              <p className="ws-avatar-card-name">{user?.displayName ?? 'Người dùng'}</p>
+              <p className="ws-avatar-card-sub">
+                @{user?.username ?? 'unknown'}
+                {user?.email ? ` · ${user.email}` : ''}
+              </p>
+              <p className="ws-settings-desc">Hỗ trợ ảnh PNG, JPEG, WebP hoặc GIF (tối đa 5 MB).</p>
+
+              <input
+                ref={avatarFileInputRef}
+                id={avatarFileInputId}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                className="sr-only"
+                onChange={(e) => void handleAvatarUpload(e)}
+                aria-label="Chọn tệp ảnh đại diện"
+              />
+
+              <div className="ws-settings-actions">
+                <button
+                  type="button"
+                  className="ws-btn ws-btn-primary ws-btn-icon-text"
+                  disabled={avatarBusy}
+                  onClick={() => avatarFileInputRef.current?.click()}
+                >
+                  <ImagePlusIcon width={16} height={16} />
+                  <span>{avatarBusy ? 'Đang xử lý...' : 'Tải ảnh đại diện'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="ws-btn ws-btn-ghost ws-btn-icon-text"
+                  disabled={avatarBusy || !user?.avatarUrl}
+                  onClick={() => void handleAvatarRemove()}
+                >
+                  <TrashIcon width={15} height={15} />
+                  <span>Xóa ảnh</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="ws-settings-divider" role="separator" />
+
+          <form className="ws-form" onSubmit={(e) => void handleProfileSubmit(e)} noValidate>
+            <div className="ws-field">
+              <label className="ws-label" htmlFor={displayNameInputId}>
+                Tên hiển thị
+              </label>
+              <input
+                id={displayNameInputId}
+                type="text"
+                className="ws-input"
+                value={displayNameDraft}
+                onChange={(e) => setDisplayNameDraft(e.target.value)}
+                maxLength={64}
+                placeholder="Nhập tên hiển thị của bạn"
+              />
+            </div>
+
+            <div className="ws-settings-actions">
+              <button type="submit" className="ws-btn ws-btn-primary" disabled={profileSaving}>
+                {profileSaving ? 'Đang lưu...' : 'Lưu hồ sơ'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {activeTab === 'appearance' && (
         <div
@@ -545,16 +759,17 @@ function SettingsModalBody() {
           <div className="ws-switch-list">
             <div className="ws-switch-row">
               <div className="ws-switch-copy">
-                <span className="ws-switch-title">Bật thông báo khi cửa sổ đang ẩn</span>
+                <span className="ws-switch-title">Bật thông báo tin nhắn desktop</span>
                 <span className="ws-settings-desc">
-                  Hiển thị thông báo hệ thống cho tin nhắn mới từ thành viên khác.
+                  Hiển thị thông báo hệ thống khi cửa sổ nền, mất tiêu điểm hoặc tin nhắn đến kênh
+                  khác kênh đang mở.
                 </span>
               </div>
               <button
                 type="button"
                 role="switch"
                 aria-checked={notificationEnabled}
-                aria-label="Bật thông báo khi cửa sổ đang ẩn"
+                aria-label="Bật thông báo tin nhắn desktop"
                 className="ws-switch-btn"
                 onClick={() => setNotificationEnabled(!notificationEnabled)}
               >
@@ -612,7 +827,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
       onClose={onClose}
       className="ws-modal-settings"
       title="Cài đặt ứng dụng"
-      subtitle="Tùy chỉnh giao diện, con trỏ và thông báo cá nhân cho phiên làm việc của bạn."
+      subtitle="Quản lý hồ sơ cá nhân, giao diện, con trỏ và thông báo cho phiên làm việc của bạn."
     >
       {open && <SettingsModalBody />}
     </Modal>

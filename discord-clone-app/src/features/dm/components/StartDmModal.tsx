@@ -3,9 +3,10 @@ import { useEffect, useState } from 'react'
 import { dmApi } from '../../../core/api'
 import type { DMChannel } from '../../../core/api'
 import { useDmStore } from '../dmStore'
+import { Avatar } from '../../workspace/components/Avatar'
 import { AlertCircleIcon, SearchIcon } from '../../workspace/components/Icons'
 import { Modal } from '../../workspace/components/Modal'
-import { formatWorkspaceError, getInitials } from '../../workspace/utils/workspaceHelpers'
+import { formatWorkspaceError } from '../../workspace/utils/workspaceHelpers'
 
 export interface StartDmModalProps {
   open: boolean
@@ -130,17 +131,13 @@ export function StartDmModal({ open, onClose, onOpenedDm }: StartDmModalProps) {
                       onClick={() => openMutation.mutate(candidate.id)}
                     >
                       <span className="ws-dm-peer-avatar" aria-hidden="true">
-                        {candidate.avatarUrl ? (
-                          <img
-                            src={candidate.avatarUrl}
-                            alt={label}
-                            width={34}
-                            height={34}
-                            className="ws-user-avatar-img"
-                          />
-                        ) : (
-                          <span>{getInitials(label)}</span>
-                        )}
+                        <Avatar
+                          src={candidate.avatarUrl}
+                          label={label}
+                          alt={label}
+                          size={34}
+                          className="ws-user-avatar-img"
+                        />
                       </span>
                       <span className="ws-dm-peer-names">
                         <span className="ws-dm-peer-display">{label}</span>

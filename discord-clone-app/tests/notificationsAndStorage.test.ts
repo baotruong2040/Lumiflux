@@ -71,6 +71,58 @@ test('shouldNotifyForMessage enforces enabled, visibility, self, and dmOnly rule
     }),
     true,
   )
+  // Unfocused window (not minimized, e.g. Windows WebView2 switched to browser)
+  assert.equal(
+    shouldNotifyForMessage({
+      enabled: true,
+      dmOnly: false,
+      isDm: true,
+      isSelf: false,
+      isDocumentHidden: false,
+      isWindowFocused: false,
+      isActiveChannel: true,
+    }),
+    true,
+  )
+  // Focused window on active channel -> suppress notification
+  assert.equal(
+    shouldNotifyForMessage({
+      enabled: true,
+      dmOnly: false,
+      isDm: true,
+      isSelf: false,
+      isDocumentHidden: false,
+      isWindowFocused: true,
+      isActiveChannel: true,
+    }),
+    false,
+  )
+  // Focused window but message arrives in a different channel -> notify
+  assert.equal(
+    shouldNotifyForMessage({
+      enabled: true,
+      dmOnly: false,
+      isDm: false,
+      isSelf: false,
+      isDocumentHidden: false,
+      isWindowFocused: true,
+      isActiveChannel: false,
+    }),
+    true,
+  )
+  // dmOnly still suppresses non-DM even when unfocused
+  assert.equal(
+    shouldNotifyForMessage({
+      enabled: true,
+      dmOnly: true,
+      isDm: false,
+      isSelf: false,
+      isDocumentHidden: false,
+      isWindowFocused: false,
+      isActiveChannel: false,
+    }),
+    false,
+  )
 })
 
 test('useNotificationStore updates enabled and dmOnly preferences cleanly', () => {

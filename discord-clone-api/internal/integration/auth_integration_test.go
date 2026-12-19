@@ -147,15 +147,17 @@ func newIntegrationBackendInstance(
 		<-hubDone
 	})
 
+	mediaSvc := service.NewMediaService(objectStore, cfg.AttachmentMaxBytes)
 	authSvc := service.NewAuthService(
 		userRepo,
 		redisstore.NewTokenStore(redisClient),
 		hasher.NewBcryptHasher(bcrypt.MinCost),
 		jwtMgr,
 		cfg.RefreshTokenTTL,
-	)
+	).WithMedia(mediaSvc).WithRealtime(guildRepo, dmRepo, eventPublisher)
 	dmSvc := service.NewDMService(userRepo, dmRepo)
-	guildSvc := service.NewGuildService(guildRepo, redisstore.NewPresenceStore(redisClient), subManager, eventPublisher)
+	guildSvc := service.NewGuildService(guildRepo, redisstore.NewPresenceStore(redisClient), subManager, eventPublisher).
+		WithMedia(mediaSvc)
 	inviteSvc := service.NewInviteService(guildRepo, inviteRepo, subManager, eventPublisher)
 	channelSvc := service.NewChannelService(guildRepo, channelRepo, eventPublisher)
 	attachmentSvc := service.NewAttachmentService(guildRepo, channelRepo, dmRepo, attachmentRepo, objectStore, cfg.AttachmentMaxBytes)
@@ -198,6 +200,7 @@ func newIntegrationBackendInstance(
 		ChannelController:    controller.NewChannelController(channelSvc, middleware.GetUserID),
 		MessageController:    controller.NewMessageController(messageSvc, middleware.GetUserID),
 		AttachmentController: controller.NewAttachmentController(attachmentSvc, middleware.GetUserID),
+		MediaController:      controller.NewMediaController(mediaSvc),
 		WSTicketController:   controller.NewWSTicketController(ticketSvc, middleware.GetUserID),
 		WSHandler:            wsHandler.ServeGin,
 	})

@@ -1,4 +1,76 @@
 :root,
+[data-theme='steam-blue'] {
+  color-scheme: dark;
+
+  /* Background surfaces (deep slate-navy stepping) */
+  --bg-primary: #141b24;
+  --bg-secondary: #10161e;
+  --bg-secondary-alt: #0c1118;
+  --bg-tertiary: #090d13;
+  --bg-floating: #0e141c;
+  --bg-modifier-hover: rgba(237, 242, 247, 0.06);
+  --bg-modifier-active: rgba(237, 242, 247, 0.12);
+
+  /* Inputs & interactive surfaces */
+  --input-bg: #0e141c;
+  --input-border: #68788d;
+  --input-border-focus: #68b5ff;
+
+  /* Typography colors (WCAG AA >= 4.5:1) */
+  --text-primary: #edf2f7;
+  --text-secondary: #c4d0de;
+  --text-muted: #93a4b8;
+  --text-link: #68b5ff;
+
+  /* Brand & semantic colors */
+  --brand-primary: #1b5ec9;
+  --brand-hover: #164ea8;
+  --brand-active: #12408c;
+  --brand-text: #ffffff;
+  --accent-beam: #68b5ff;
+  --focus-color: #68b5ff;
+
+  --status-success: #30c47a;
+  --status-success-btn: #167542;
+  --status-success-btn-hover: #115e35;
+  --status-success-bg: rgba(48, 196, 122, 0.16);
+  --status-warning: #f2bd4e;
+  --status-warning-banner-bg: #8f450b;
+  --status-warning-banner-text: #fff8eb;
+  --status-danger: #c53035;
+  --status-danger-hover: #a12529;
+  --status-danger-text: #ff9498;
+  --status-danger-bg: #311d20;
+  --status-danger-border: #c53035;
+
+  /* Role tags (verified >= 4.5:1) */
+  --role-owner-bg: #2b2316;
+  --role-owner-text: #f2bd4e;
+  --role-admin-bg: #152538;
+  --role-admin-text: #7bc0ff;
+  --role-member-bg: #1d2633;
+  --role-member-text: #c4d0de;
+
+  /* Borders, radii, shadows */
+  --border-subtle: rgba(237, 242, 247, 0.09);
+  --border-strong: rgba(237, 242, 247, 0.2);
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-full: 9999px;
+  --shadow-elevation-high: 0 12px 32px rgba(4, 8, 14, 0.58);
+  --backdrop-scrim: rgba(7, 11, 17, 0.74);
+
+  /* Typography */
+  --font-sans: 'Noto Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Code', Consolas, monospace;
+
+  /* Scrollbar */
+  --scrollbar-thumb: rgba(237, 242, 247, 0.18);
+  --scrollbar-thumb-hover: rgba(237, 242, 247, 0.32);
+}
+
 [data-theme='discord-night'],
 [data-theme='lumiflux-dark'] {
   color-scheme: dark;
@@ -52,20 +124,11 @@
   --role-member-bg: #25282e;
   --role-member-text: #cbc7be;
 
-  /* Borders, radii, shadows */
+  /* Borders, shadows */
   --border-subtle: rgba(244, 241, 234, 0.08);
   --border-strong: rgba(244, 241, 234, 0.18);
-  --radius-xs: 4px;
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --radius-full: 9999px;
   --shadow-elevation-high: 0 12px 32px rgba(0, 0, 0, 0.5);
   --backdrop-scrim: rgba(10, 12, 16, 0.72);
-
-  /* Typography */
-  --font-sans: 'Noto Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
-  --font-mono: ui-monospace, 'Cascadia Code', Consolas, monospace;
 
   /* Scrollbar */
   --scrollbar-thumb: rgba(244, 241, 234, 0.18);
@@ -133,69 +196,6 @@
   /* Scrollbar */
   --scrollbar-thumb: rgba(25, 27, 31, 0.2);
   --scrollbar-thumb-hover: rgba(25, 27, 31, 0.34);
-}
-
-[data-theme='steam-blue'] {
-  color-scheme: dark;
-
-  /* Background surfaces (deep slate-navy stepping) */
-  --bg-primary: #141b24;
-  --bg-secondary: #10161e;
-  --bg-secondary-alt: #0c1118;
-  --bg-tertiary: #090d13;
-  --bg-floating: #0e141c;
-  --bg-modifier-hover: rgba(237, 242, 247, 0.06);
-  --bg-modifier-active: rgba(237, 242, 247, 0.12);
-
-  /* Inputs & interactive surfaces */
-  --input-bg: #0e141c;
-  --input-border: #68788d;
-  --input-border-focus: #68b5ff;
-
-  /* Typography colors (WCAG AA >= 4.5:1) */
-  --text-primary: #edf2f7;
-  --text-secondary: #c4d0de;
-  --text-muted: #93a4b8;
-  --text-link: #68b5ff;
-
-  /* Brand & semantic colors */
-  --brand-primary: #1b5ec9;
-  --brand-hover: #164ea8;
-  --brand-active: #12408c;
-  --brand-text: #ffffff;
-  --accent-beam: #68b5ff;
-  --focus-color: #68b5ff;
-
-  --status-success: #30c47a;
-  --status-success-btn: #167542;
-  --status-success-btn-hover: #115e35;
-  --status-success-bg: rgba(48, 196, 122, 0.16);
-  --status-warning: #f2bd4e;
-  --status-warning-banner-bg: #8f450b;
-  --status-warning-banner-text: #fff8eb;
-  --status-danger: #c53035;
-  --status-danger-hover: #a12529;
-  --status-danger-text: #ff9498;
-  --status-danger-bg: #311d20;
-  --status-danger-border: #c53035;
-
-  /* Role tags (verified >= 4.5:1) */
-  --role-owner-bg: #2b2316;
-  --role-owner-text: #f2bd4e;
-  --role-admin-bg: #152538;
-  --role-admin-text: #7bc0ff;
-  --role-member-bg: #1d2633;
-  --role-member-text: #c4d0de;
-
-  /* Borders, radii, shadows */
-  --border-subtle: rgba(237, 242, 247, 0.09);
-  --border-strong: rgba(237, 242, 247, 0.2);
-  --shadow-elevation-high: 0 12px 32px rgba(4, 8, 14, 0.58);
-  --backdrop-scrim: rgba(7, 11, 17, 0.74);
-
-  /* Scrollbar */
-  --scrollbar-thumb: rgba(237, 242, 247, 0.18);
-  --scrollbar-thumb-hover: rgba(237, 242, 247, 0.32);
 }
 
 [data-theme='neon-arcade'] {

@@ -3,7 +3,7 @@ import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { Channel, Guild, GuildRole, User } from '../../../core/api'
 import { isTauriRuntime } from '../../../core/platform'
 import { useThemeStore } from '../../../theme/themeStore'
-import { getInitials } from '../utils/workspaceHelpers'
+import { Avatar } from './Avatar'
 import {
   AlertCircleIcon,
   ChevronDownIcon,
@@ -342,17 +342,13 @@ export function ChannelSidebar({
       <footer className="ws-user-panel">
         <div className="ws-user-meta">
           <div className="ws-user-avatar" aria-hidden="true">
-            {user?.avatarUrl ? (
-              <img
-                src={user.avatarUrl}
-                alt={user.displayName}
-                width={34}
-                height={34}
-                className="ws-user-avatar-img"
-              />
-            ) : (
-              <span>{getInitials(user?.displayName ?? user?.username ?? 'U')}</span>
-            )}
+            <Avatar
+              src={user?.avatarUrl}
+              label={user?.displayName ?? user?.username ?? 'U'}
+              alt={user?.displayName}
+              size={34}
+              className="ws-user-avatar-img"
+            />
             <span className="ws-presence-dot ws-presence-online" />
           </div>
           <div className="ws-user-names">

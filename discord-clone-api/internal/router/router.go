@@ -26,6 +26,7 @@ type Dependencies struct {
 	ChannelController    *controller.ChannelController
 	MessageController    *controller.MessageController
 	AttachmentController *controller.AttachmentController
+	MediaController      *controller.MediaController
 	WSTicketController   *controller.WSTicketController
 	WSHandler            gin.HandlerFunc
 }
@@ -74,6 +75,7 @@ func New(deps Dependencies) *gin.Engine {
 	{
 		users.GET("/@me", deps.UserController.GetMe)
 		users.PATCH("/@me", deps.UserController.UpdateMe)
+		users.POST("/@me/avatar", deps.UserController.UploadAvatar)
 		if deps.DMController != nil {
 			users.GET("/search", deps.DMController.SearchUsers)
 		}
@@ -101,6 +103,7 @@ func New(deps Dependencies) *gin.Engine {
 			guilds.GET("", deps.GuildController.List)
 			guilds.GET("/:guildId", deps.GuildController.Get)
 			guilds.PATCH("/:guildId", deps.GuildController.Update)
+			guilds.POST("/:guildId/icon", deps.GuildController.UploadIcon)
 			guilds.DELETE("/:guildId", deps.GuildController.Delete)
 			guilds.GET("/:guildId/members", deps.GuildController.ListMembers)
 			guilds.PATCH("/:guildId/members/:userId/role", deps.GuildController.UpdateMemberRole)
@@ -145,6 +148,10 @@ func New(deps Dependencies) *gin.Engine {
 				channels.POST("/:channelId/attachments/presign", deps.AttachmentController.Presign)
 			}
 		}
+	}
+
+	if deps.MediaController != nil {
+		v1.GET("/media/:kind/:ownerId/:filename", deps.MediaController.Serve)
 	}
 
 	if deps.AttachmentController != nil {

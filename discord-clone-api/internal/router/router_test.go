@@ -911,15 +911,17 @@ func newTestRouterWithCleanup(t *testing.T, pgErr, redisErr error) (*gin.Engine,
 	objectStore, _ := storage.NewLocalStore(storeDir)
 	_ = objectStore.EnsureBucket(context.Background())
 
+	mediaSvc := service.NewMediaService(objectStore, 5*1024*1024)
 	authSvc := service.NewAuthService(
 		userRepo,
 		newMemoryTokenStore(),
 		hasher.NewBcryptHasher(cfg.BcryptCost),
 		jwtMgr,
 		cfg.RefreshTokenTTL,
-	)
+	).WithMedia(mediaSvc).WithRealtime(guildRepo, dmRepo, domain.NoopUserEventPublisher{})
 	dmSvc := service.NewDMService(userRepo, dmRepo)
-	guildSvc := service.NewGuildService(guildRepo, nil, domain.NoopGuildSubscriptionManager{}, domain.NoopGuildEventPublisher{})
+	guildSvc := service.NewGuildService(guildRepo, nil, domain.NoopGuildSubscriptionManager{}, domain.NoopGuildEventPublisher{}).
+		WithMedia(mediaSvc)
 	inviteSvc := service.NewInviteService(guildRepo, inviteRepo, domain.NoopGuildSubscriptionManager{}, domain.NoopGuildEventPublisher{})
 	channelSvc := service.NewChannelService(guildRepo, channelRepo, domain.NoopChannelEventPublisher{})
 	attachmentSvc := service.NewAttachmentService(guildRepo, channelRepo, dmRepo, attachmentRepo, objectStore, 5*1024*1024)
@@ -963,6 +965,7 @@ func newTestRouterWithCleanup(t *testing.T, pgErr, redisErr error) (*gin.Engine,
 		InviteController:     controller.NewInviteController(inviteSvc, middleware.GetUserID),
 		ChannelController:    controller.NewChannelController(channelSvc, middleware.GetUserID),
 		MessageController:    controller.NewMessageController(messageSvc, middleware.GetUserID),
+		MediaController:      controller.NewMediaController(mediaSvc),
 		AttachmentController: controller.NewAttachmentController(attachmentSvc, middleware.GetUserID),
 		WSTicketController:   controller.NewWSTicketController(ticketSvc, middleware.GetUserID),
 		WSHandler:            wsHandler,
@@ -1637,6 +1640,96 @@ func TestRouter_AttachmentUploadLinkAndValidationRoutes(t *testing.T) {
 	require.Equal(t, http.StatusOK, mediaRec.Code)
 	assert.Equal(t, "nosniff", mediaRec.Header().Get("X-Content-Type-Options"))
 	assert.Equal(t, pngBytes, mediaRec.Body.Bytes())
+}
+
+func TestRouter_UserAvatarAndGuildIconEndpoints(t *testing.T) {
+	r, _ := newTestRouter(nil, nil)
+
+	reg := func(username, displayName string) dto.AuthResponse {
+		rec := doJSONRequest(t, r, http.MethodPost, "/api/v1/auth/register", dto.RegisterRequest{
+			Username:    username,
+			Email:       username + "@example.com",
+			DisplayName: displayName,
+			Password:    "Password123!",
+		}, nil)
+		require.Equal(t, http.StatusCreated, rec.Code)
+		var out dto.AuthResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+		return out
+	}
+
+	owner := reg("media_owner", "Owner")
+	member := reg("media_member", "Member")
+	ownerHdr := map[string]string{"Authorization": "Bearer " + owner.AccessToken}
+	memberHdr := map[string]string{"Authorization": "Bearer " + member.AccessToken}
+
+	rec := doJSONRequest(t, r, http.MethodPost, "/api/v1/guilds", dto.CreateGuildRequest{Name: "Media Guild"}, ownerHdr)
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var guild dto.GuildResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &guild))
+
+	rec = doJSONRequest(t, r, http.MethodPost, "/api/v1/guilds/"+guild.ID.String()+"/invites", map[string]any{}, ownerHdr)
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var inv dto.InviteResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &inv))
+
+	rec = doJSONRequest(t, r, http.MethodPost, "/api/v1/invites/"+inv.Code+"/accept", nil, memberHdr)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
+	img.Set(0, 0, color.RGBA{R: 12, G: 200, B: 140, A: 255})
+	var pngBuf bytes.Buffer
+	require.NoError(t, png.Encode(&pngBuf, img))
+	pngBytes := pngBuf.Bytes()
+
+	postImage := func(path, token, filename string, data []byte) *httptest.ResponseRecorder {
+		var body bytes.Buffer
+		writer := multipart.NewWriter(&body)
+		part, err := writer.CreateFormFile("file", filename)
+		require.NoError(t, err)
+		_, err = part.Write(data)
+		require.NoError(t, err)
+		require.NoError(t, writer.Close())
+
+		req := httptest.NewRequest(http.MethodPost, path, &body)
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Content-Type", writer.FormDataContentType())
+		rr := httptest.NewRecorder()
+		r.ServeHTTP(rr, req)
+		return rr
+	}
+
+	// Upload user avatar and fetch it via /api/v1/media/users/...
+	rec = postImage("/api/v1/users/@me/avatar", owner.AccessToken, "avatar.png", pngBytes)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var updatedUser dto.UserResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &updatedUser))
+	require.NotNil(t, updatedUser.AvatarURL)
+	assert.True(t, strings.HasPrefix(*updatedUser.AvatarURL, "/api/v1/media/users/"))
+
+	mediaRec := doJSONRequest(t, r, http.MethodGet, *updatedUser.AvatarURL, nil, nil)
+	require.Equal(t, http.StatusOK, mediaRec.Code)
+	assert.Equal(t, "nosniff", mediaRec.Header().Get("X-Content-Type-Options"))
+	assert.Equal(t, "default-src 'none'", mediaRec.Header().Get("Content-Security-Policy"))
+	assert.Equal(t, pngBytes, mediaRec.Body.Bytes())
+
+	// Invalid SVG rejected
+	assert.Equal(t, http.StatusBadRequest, postImage("/api/v1/users/@me/avatar", owner.AccessToken, "bad.svg", []byte("<svg></svg>")).Code)
+
+	// Non-owner blocked from uploading guild icon
+	assert.Equal(t, http.StatusForbidden, postImage("/api/v1/guilds/"+guild.ID.String()+"/icon", member.AccessToken, "icon.png", pngBytes).Code)
+
+	// Owner uploads guild icon and fetches it
+	rec = postImage("/api/v1/guilds/"+guild.ID.String()+"/icon", owner.AccessToken, "icon.png", pngBytes)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var updatedGuild dto.GuildResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &updatedGuild))
+	require.NotNil(t, updatedGuild.IconURL)
+	assert.True(t, strings.HasPrefix(*updatedGuild.IconURL, "/api/v1/media/guilds/"))
+
+	iconRec := doJSONRequest(t, r, http.MethodGet, *updatedGuild.IconURL, nil, nil)
+	require.Equal(t, http.StatusOK, iconRec.Code)
+	assert.Equal(t, pngBytes, iconRec.Body.Bytes())
 }
 
 

@@ -1,11 +1,14 @@
 import { create } from 'zustand'
 import { storage } from '../core/platform/storage'
 import {
+  DEFAULT_THEME,
   PRESET_THEMES,
   applyCustomThemeTokens,
   parseCustomThemeJson,
 } from './applyTheme'
 import type { CustomThemePayload, PresetThemeId } from './applyTheme'
+
+export { DEFAULT_THEME }
 
 export type ThemeMode = PresetThemeId | 'custom'
 
@@ -33,7 +36,7 @@ export function normalizeTheme(
   if (value && isPresetTheme(value)) {
     return value
   }
-  return 'lumiflux-dark'
+  return DEFAULT_THEME
 }
 
 export function resolveInitialThemeState(): {
@@ -58,7 +61,7 @@ export function applyThemeToDocument(
     theme === 'custom'
       ? customTheme?.base === 'light'
         ? 'lumiflux-light'
-        : 'lumiflux-dark'
+        : DEFAULT_THEME
       : theme
 
   const current = root.getAttribute('data-theme')
@@ -109,7 +112,7 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
     const currentIsLight =
       current === 'lumiflux-light' ||
       (current === 'custom' && get().customTheme?.base === 'light')
-    const next: PresetThemeId = currentIsLight ? 'lumiflux-dark' : 'lumiflux-light'
+    const next: PresetThemeId = currentIsLight ? DEFAULT_THEME : 'lumiflux-light'
     get().setTheme(next)
   },
 
@@ -128,8 +131,8 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
 
   resetCustomTheme() {
     storage.removeItem(CUSTOM_THEME_STORAGE_KEY)
-    storage.setItem(THEME_STORAGE_KEY, 'lumiflux-dark')
-    applyThemeToDocument('lumiflux-dark', null)
-    set({ theme: 'lumiflux-dark', customTheme: null })
+    storage.setItem(THEME_STORAGE_KEY, DEFAULT_THEME)
+    applyThemeToDocument(DEFAULT_THEME, null)
+    set({ theme: DEFAULT_THEME, customTheme: null })
   },
 }))

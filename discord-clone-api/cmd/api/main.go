@@ -104,9 +104,13 @@ func main() {
 		os.Exit(1)
 	}
 
-	authSvc := service.NewAuthService(userRepo, tokenStore, pwHasher, jwtMgr, cfg.RefreshTokenTTL)
+	mediaSvc := service.NewMediaService(objectStore, cfg.AttachmentMaxBytes)
+	authSvc := service.NewAuthService(userRepo, tokenStore, pwHasher, jwtMgr, cfg.RefreshTokenTTL).
+		WithMedia(mediaSvc).
+		WithRealtime(guildRepo, dmRepo, eventPublisher)
 	dmSvc := service.NewDMService(userRepo, dmRepo)
-	guildSvc := service.NewGuildService(guildRepo, presenceStore, hub, eventPublisher)
+	guildSvc := service.NewGuildService(guildRepo, presenceStore, hub, eventPublisher).
+		WithMedia(mediaSvc)
 	inviteSvc := service.NewInviteService(guildRepo, inviteRepo, hub, eventPublisher)
 	channelSvc := service.NewChannelService(guildRepo, channelRepo, eventPublisher)
 	attachmentSvc := service.NewAttachmentService(guildRepo, channelRepo, dmRepo, attachmentRepo, objectStore, cfg.AttachmentMaxBytes)
@@ -147,6 +151,7 @@ func main() {
 		ChannelController:    controller.NewChannelController(channelSvc, middleware.GetUserID),
 		MessageController:    controller.NewMessageController(messageSvc, middleware.GetUserID),
 		AttachmentController: controller.NewAttachmentController(attachmentSvc, middleware.GetUserID),
+		MediaController:      controller.NewMediaController(mediaSvc),
 		WSTicketController:   controller.NewWSTicketController(ticketSvc, middleware.GetUserID),
 		WSHandler:            wsHandler.ServeGin,
 	})

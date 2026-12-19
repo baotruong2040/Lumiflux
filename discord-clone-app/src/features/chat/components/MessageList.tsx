@@ -2,18 +2,19 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CompositionEvent, KeyboardEvent, MouseEvent as ReactMouseEvent } from 'react'
 import { getAttachmentContentUrl } from '../../../core/api'
 import type { Channel, GuildRole, MessageAttachment, User } from '../../../core/api'
+import { Avatar } from '../../workspace/components/Avatar'
 import {
   AlertCircleIcon,
   EditIcon,
   HashIcon,
   MessageCircleIcon,
+  MoreHorizontalIcon,
   RefreshIcon,
   ReplyIcon,
   SmileIcon,
   TrashIcon,
 } from '../../workspace/components/Icons'
 import { ConfirmActionModal } from '../../workspace/components/WorkspaceModals'
-import { getInitials } from '../../workspace/utils/workspaceHelpers'
 import type { ChatMessage } from '../types'
 import { formatChatError, formatMessageTimestamp } from '../utils/messageHelpers'
 import { ImageLightbox } from './ImageLightbox'
@@ -24,6 +25,7 @@ const REACTION_PRESETS = ['👍', '❤️', '😂', '🎉', '🔥', '👀', '✅
 export interface MessageListProps {
   guildName: string
   channel: Channel
+  dmPeerAvatarUrl?: string | null
   currentUser: User | null
   role: GuildRole | null
   messages: ChatMessage[]
@@ -71,6 +73,7 @@ function canGroupWithPrevious(prev: ChatMessage | undefined, curr: ChatMessage):
 export function MessageList({
   guildName,
   channel,
+  dmPeerAvatarUrl,
   currentUser,
   role,
   messages,
@@ -101,6 +104,8 @@ export function MessageList({
   const editComposingRef = useRef(false)
   const highlightTimerRef = useRef<number | null>(null)
   const pickerContainerRef = useRef<HTMLDivElement | null>(null)
+  const mobileMenuContainerRef = useRef<HTMLDivElement | null>(null)
+  const mobileMenuTriggerRefs = useRef<Map<string, HTMLButtonElement | null>>(new Map())
 
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editDraft, setEditDraft] = useState('')
@@ -109,6 +114,10 @@ export function MessageList({
   const [deleteTarget, setDeleteTarget] = useState<ChatMessage | null>(null)
   const [jumpedMessageId, setJumpedMessageId] = useState<string | null>(null)
   const [pickerState, setPickerState] = useState<{
+    messageId: string
+    placement: 'above' | 'below'
+  } | null>(null)
+  const [mobileMenuState, setMobileMenuState] = useState<{
     messageId: string
     placement: 'above' | 'below'
   } | null>(null)
@@ -162,13 +171,87 @@ export function MessageList({
     }
   }, [pickerState])
 
-  function toggleEmojiPicker(messageId: string, event: ReactMouseEvent<HTMLButtonElement>) {
+  useEffect(() => {
+    if (!mobileMenuState) return
+    const activeMessageId = mobileMenuState.messageId
+    const firstItem = mobileMenuContainerRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')
+    firstItem?.focus()
+
+    function onKeyDown(e: globalThis.KeyboardEvent) {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        setMobileMenuState(null)
+        mobileMenuTriggerRefs.current.get(activeMessageId)?.focus()
+      }
+    }
+    function onPointerDown(e: PointerEvent) {
+      const target = e.target
+      if (
+        mobileMenuContainerRef.current &&
+        target instanceof Node &&
+        mobileMenuContainerRef.current.contains(target)
+      ) {
+        return
+      }
+      setMobileMenuState(null)
+    }
+    document.addEventListener('keydown', onKeyDown)
+    document.addEventListener('pointerdown', onPointerDown)
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+      document.removeEventListener('pointerdown', onPointerDown)
+    }
+  }, [mobileMenuState])
+
+  function toggleMobileMenu(messageId: string, event: ReactMouseEvent<HTMLButtonElement>) {
     const triggerEl = event.currentTarget
-    setPickerState((prev) => {
+    setPickerState(null)
+    setMobileMenuState((prev) => {
       if (prev?.messageId === messageId) return null
       const rect = triggerEl.getBoundingClientRect()
+      const containerRect = scrollContainerRef.current?.getBoundingClientRect()
+      const bottomBoundary = containerRect
+        ? Math.min(window.innerHeight, containerRect.bottom)
+        : window.innerHeight
+      const topBoundary = containerRect ? Math.max(0, containerRect.top) : 0
       const placement =
-        window.innerHeight - rect.bottom < 220 && rect.top > 200 ? 'above' : 'below'
+        bottomBoundary - rect.bottom < 220 && rect.top - topBoundary > 200 ? 'above' : 'below'
+      return { messageId, placement }
+    })
+  }
+
+  function handleMobileMenuKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    const container = mobileMenuContainerRef.current
+    if (!container) return
+    const items = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+    if (items.length === 0) return
+    const currentIndex = items.findIndex((item) => item === document.activeElement)
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      items[(currentIndex + 1) % items.length]?.focus()
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      items[(currentIndex - 1 + items.length) % items.length]?.focus()
+    }
+  }
+
+  function toggleEmojiPicker(messageId: string, event: ReactMouseEvent<HTMLButtonElement>) {
+    const triggerEl = event.currentTarget
+    setMobileMenuState(null)
+    setPickerState((prev) => {
+      if (prev?.messageId === messageId) return null
+      const anchorEl = triggerEl.closest<HTMLElement>('[data-message-id]') ?? triggerEl
+      const anchorRect = anchorEl.getBoundingClientRect()
+      const containerRect = scrollContainerRef.current?.getBoundingClientRect()
+      const bottomBoundary = containerRect
+        ? Math.min(window.innerHeight, containerRect.bottom)
+        : window.innerHeight
+      const topBoundary = containerRect ? Math.max(0, containerRect.top) : 0
+      const placement =
+        bottomBoundary - anchorRect.top < 180 && anchorRect.top - topBoundary > 150
+          ? 'above'
+          : 'below'
       return { messageId, placement }
     })
   }
@@ -371,7 +454,16 @@ export function MessageList({
           <div className="ws-channel-hero chat-channel-hero">
             <div className="ws-channel-hero-icon">
               {isDmChannel ? (
-                <MessageCircleIcon width={28} height={28} />
+                dmPeerAvatarUrl ? (
+                  <Avatar
+                    src={dmPeerAvatarUrl}
+                    label={channel.name}
+                    size={56}
+                    className="ws-channel-hero-avatar-img"
+                  />
+                ) : (
+                  <MessageCircleIcon width={28} height={28} />
+                )
               ) : (
                 <HashIcon width={28} height={28} />
               )}
@@ -460,6 +552,7 @@ export function MessageList({
               const canDelete = (isAuthor || (channel.type !== 2 && canManageChannels)) && !isOptimistic
               const isEditingThis = editingId === msg.id
               const isPickerOpen = pickerState?.messageId === msg.id
+              const isMobileMenuOpen = mobileMenuState?.messageId === msg.id
               const isGrouped = canGroupWithPrevious(messages[idx - 1], msg)
               const isHighlighted = activeHighlightId === msg.id
 
@@ -494,17 +587,13 @@ export function MessageList({
                     </time>
                   ) : (
                     <div className="chat-message-avatar" aria-hidden="true">
-                      {msg.author.avatarUrl ? (
-                        <img
-                          src={msg.author.avatarUrl}
-                          alt={msg.author.displayName}
-                          width={38}
-                          height={38}
-                          className="ws-user-avatar-img"
-                        />
-                      ) : (
-                        <span>{getInitials(msg.author.displayName || msg.author.username)}</span>
-                      )}
+                      <Avatar
+                        src={msg.author.avatarUrl}
+                        label={msg.author.displayName || msg.author.username}
+                        alt={msg.author.displayName}
+                        size={38}
+                        className="ws-user-avatar-img"
+                      />
                     </div>
                   )}
 
@@ -713,19 +802,17 @@ export function MessageList({
                   </div>
 
                   {(canReact || canReply || canEdit || canDelete) && !isEditingThis && (
-                    <div
-                      className={`chat-message-toolbar ${
-                        isPickerOpen ? 'chat-message-toolbar-open' : ''
-                      }`}
-                    >
-                      {canReact && (
-                        <div
-                          className="chat-emoji-anchor"
-                          ref={isPickerOpen ? pickerContainerRef : undefined}
-                        >
+                    <>
+                      <div
+                        className={`chat-message-toolbar ${
+                          isPickerOpen ? 'chat-message-toolbar-open' : ''
+                        }`}
+                      >
+                        {canReact && (
                           <button
                             type="button"
                             className="ws-channel-icon-btn"
+                            data-reaction-add-for={msg.id}
                             onClick={(e) => toggleEmojiPicker(msg.id, e)}
                             title="Thêm biểu cảm"
                             aria-label="Thêm biểu cảm"
@@ -734,73 +821,168 @@ export function MessageList({
                           >
                             <SmileIcon />
                           </button>
+                        )}
+                        {canReply && (
+                          <button
+                            type="button"
+                            className="ws-channel-icon-btn"
+                            onClick={() => {
+                              onReplyMessage?.(msg)
+                              onFocusComposer?.()
+                            }}
+                            title="Trả lời tin nhắn"
+                            aria-label="Trả lời tin nhắn"
+                          >
+                            <ReplyIcon />
+                          </button>
+                        )}
+                        {canEdit && (
+                          <button
+                            type="button"
+                            className="ws-channel-icon-btn"
+                            onClick={() => startEditing(msg)}
+                            title="Sửa tin nhắn"
+                            aria-label="Sửa tin nhắn"
+                          >
+                            <EditIcon />
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button
+                            type="button"
+                            className="ws-channel-icon-btn ws-channel-icon-btn-danger"
+                            onClick={() => setDeleteTarget(msg)}
+                            title="Xóa tin nhắn"
+                            aria-label="Xóa tin nhắn"
+                          >
+                            <TrashIcon />
+                          </button>
+                        )}
+                      </div>
 
-                          {isPickerOpen && (
-                            <div
-                              className={`chat-emoji-popover ${
-                                pickerState?.placement === 'above'
-                                  ? 'chat-emoji-popover-above'
-                                  : ''
-                              }`}
-                              role="dialog"
-                              aria-label="Chọn biểu cảm"
-                            >
-                              {REACTION_PRESETS.map((emoji) => {
-                                const isPending = reactionPendingKey === `${msg.id}:${emoji}`
-                                return (
-                                  <button
-                                    key={emoji}
-                                    type="button"
-                                    className="chat-emoji-btn"
-                                    disabled={isPending}
-                                    onClick={() => void handleReactionToggle(msg, emoji)}
-                                    aria-label={`Thả biểu cảm ${emoji}`}
-                                  >
-                                    {emoji}
-                                  </button>
-                                )
-                              })}
-                            </div>
-                          )}
+                      <div
+                        className="chat-mobile-actions-anchor"
+                        ref={isMobileMenuOpen ? mobileMenuContainerRef : undefined}
+                      >
+                        <button
+                          ref={(node) => {
+                            if (node) {
+                              mobileMenuTriggerRefs.current.set(msg.id, node)
+                            } else {
+                              mobileMenuTriggerRefs.current.delete(msg.id)
+                            }
+                          }}
+                          type="button"
+                          className={`chat-mobile-actions-trigger ${
+                            isMobileMenuOpen ? 'chat-mobile-actions-trigger-open' : ''
+                          }`}
+                          onClick={(e) => toggleMobileMenu(msg.id, e)}
+                          aria-label="Tùy chọn tin nhắn"
+                          aria-haspopup="menu"
+                          aria-expanded={isMobileMenuOpen}
+                        >
+                          <MoreHorizontalIcon width={18} height={18} />
+                        </button>
+
+                        {isMobileMenuOpen && (
+                          <div
+                            className={`chat-mobile-actions-menu ${
+                              mobileMenuState?.placement === 'above'
+                                ? 'chat-mobile-actions-menu-above'
+                                : ''
+                            }`}
+                            role="menu"
+                            aria-label="Hành động tin nhắn"
+                            onKeyDown={handleMobileMenuKeyDown}
+                          >
+                            {canReact && (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="chat-mobile-menu-item"
+                                data-reaction-add-for={msg.id}
+                                onClick={(e) => toggleEmojiPicker(msg.id, e)}
+                              >
+                                <SmileIcon width={16} height={16} />
+                                <span>Thả biểu cảm</span>
+                              </button>
+                            )}
+                            {canReply && (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="chat-mobile-menu-item"
+                                onClick={() => {
+                                  setMobileMenuState(null)
+                                  onReplyMessage?.(msg)
+                                  onFocusComposer?.()
+                                }}
+                              >
+                                <ReplyIcon width={16} height={16} />
+                                <span>Trả lời</span>
+                              </button>
+                            )}
+                            {canEdit && (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="chat-mobile-menu-item"
+                                onClick={() => {
+                                  setMobileMenuState(null)
+                                  startEditing(msg)
+                                }}
+                              >
+                                <EditIcon width={16} height={16} />
+                                <span>Chỉnh sửa</span>
+                              </button>
+                            )}
+                            {canDelete && (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="chat-mobile-menu-item chat-mobile-menu-item-danger"
+                                onClick={() => {
+                                  setMobileMenuState(null)
+                                  setDeleteTarget(msg)
+                                }}
+                              >
+                                <TrashIcon width={16} height={16} />
+                                <span>Xóa tin nhắn</span>
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      {canReact && isPickerOpen && (
+                        <div
+                          ref={pickerContainerRef}
+                          className={`chat-emoji-popover chat-emoji-popover-floating ${
+                            pickerState?.placement === 'above'
+                              ? 'chat-emoji-popover-above'
+                              : ''
+                          }`}
+                          role="dialog"
+                          aria-label="Chọn biểu cảm"
+                        >
+                          {REACTION_PRESETS.map((emoji) => {
+                            const isPending = reactionPendingKey === `${msg.id}:${emoji}`
+                            return (
+                              <button
+                                key={emoji}
+                                type="button"
+                                className="chat-emoji-btn"
+                                disabled={isPending}
+                                onClick={() => void handleReactionToggle(msg, emoji)}
+                                aria-label={`Thả biểu cảm ${emoji}`}
+                              >
+                                {emoji}
+                              </button>
+                            )
+                          })}
                         </div>
                       )}
-                      {canReply && (
-                        <button
-                          type="button"
-                          className="ws-channel-icon-btn"
-                          onClick={() => {
-                            onReplyMessage?.(msg)
-                            onFocusComposer?.()
-                          }}
-                          title="Trả lời tin nhắn"
-                          aria-label="Trả lời tin nhắn"
-                        >
-                          <ReplyIcon />
-                        </button>
-                      )}
-                      {canEdit && (
-                        <button
-                          type="button"
-                          className="ws-channel-icon-btn"
-                          onClick={() => startEditing(msg)}
-                          title="Sửa tin nhắn"
-                          aria-label="Sửa tin nhắn"
-                        >
-                          <EditIcon />
-                        </button>
-                      )}
-                      {canDelete && (
-                        <button
-                          type="button"
-                          className="ws-channel-icon-btn ws-channel-icon-btn-danger"
-                          onClick={() => setDeleteTarget(msg)}
-                          title="Xóa tin nhắn"
-                          aria-label="Xóa tin nhắn"
-                        >
-                          <TrashIcon />
-                        </button>
-                      )}
-                    </div>
+                    </>
                   )}
                 </li>
               )

@@ -383,3 +383,100 @@ test('typingStore and PRESENCE_UPDATE manage typing auto-expiry (TC-WS-04) and l
 
   useTypingStore.getState().clearAll()
 })
+
+test('GUILD_UPDATE and USER_UPDATE validate via Zod and sync guilds, members, dms, and messages caches', () => {
+  const qc = new QueryClient()
+  const guildId = 'g-upd'
+  const userId = 'u-upd'
+
+  const guildFrame = parseGatewayFrame(
+    JSON.stringify({
+      t: 'GUILD_UPDATE',
+      d: {
+        guild: {
+          id: guildId,
+          name: 'Updated Guild',
+          iconUrl: '/api/v1/media/guilds/01960000-0000-7000-8000-000000000001/01960000-0000-7000-8000-000000000002.png',
+          ownerId: userId,
+          createdAt: '2026-12-20T00:00:00Z',
+        },
+      },
+    }),
+  )
+  assert.ok(guildFrame && guildFrame.t === 'GUILD_UPDATE')
+
+  const userFrame = parseGatewayFrame(
+    JSON.stringify({
+      t: 'USER_UPDATE',
+      d: {
+        user: {
+          id: userId,
+          username: 'alice',
+          displayName: 'Alice New',
+          avatarUrl: '/api/v1/media/users/01960000-0000-7000-8000-000000000003/01960000-0000-7000-8000-000000000004.png',
+        },
+      },
+    }),
+  )
+  assert.ok(userFrame && userFrame.t === 'USER_UPDATE')
+
+  qc.setQueryData<Guild[]>(['guilds'], [
+    { id: guildId, name: 'Old Guild', iconUrl: null, ownerId: userId, createdAt: '2026-12-20T00:00:00Z' },
+  ])
+  qc.setQueryData<GuildMember[]>(['members', guildId], [
+    {
+      guildId,
+      userId,
+      nickname: null,
+      role: 'owner',
+      online: true,
+      joinedAt: '2026-12-20T00:00:00Z',
+      user: { id: userId, username: 'alice', email: 'a@example.com', displayName: 'Alice Old', avatarUrl: null, createdAt: '2026-12-20T00:00:00Z' },
+    },
+  ])
+  qc.setQueryData(['dms'], [
+    {
+      id: 'dm-1',
+      type: 2,
+      name: 'dm-1',
+      peer: { id: userId, username: 'alice', displayName: 'Alice Old', avatarUrl: null },
+      lastMessageAt: null,
+      createdAt: '2026-12-20T00:00:00Z',
+    },
+  ])
+  qc.setQueryData<MessagesInfiniteData>(['messages', 'ch-1'], {
+    pages: [[
+      {
+        id: 'm1',
+        channelId: 'ch-1',
+        author: { id: userId, username: 'alice', displayName: 'Alice Old', avatarUrl: null },
+        content: 'hi',
+        nonce: null,
+        replyTo: { id: 'm0', authorId: userId, authorUsername: 'alice', displayName: 'Alice Old', content: 'prev', deleted: false },
+        editedAt: null,
+        createdAt: '2026-12-20T00:00:00Z',
+      },
+    ]],
+    pageParams: [undefined],
+  })
+
+  applyGatewayEventToCache(qc, guildFrame, 'viewer-1')
+  applyGatewayEventToCache(qc, userFrame, 'viewer-1')
+
+  const updatedGuild = qc.getQueryData<Guild[]>(['guilds'])?.[0]
+  assert.equal(updatedGuild?.name, 'Updated Guild')
+  assert.equal(updatedGuild?.iconUrl, guildFrame.d.guild.iconUrl)
+
+  const updatedMember = qc.getQueryData<GuildMember[]>(['members', guildId])?.[0]
+  assert.equal(updatedMember?.user.displayName, 'Alice New')
+  assert.equal(updatedMember?.user.avatarUrl, userFrame.d.user.avatarUrl)
+
+  const updatedDm = qc.getQueryData<Array<{ peer: { displayName: string; avatarUrl: string | null } }>>(['dms'])?.[0]
+  assert.equal(updatedDm?.peer.displayName, 'Alice New')
+  assert.equal(updatedDm?.peer.avatarUrl, userFrame.d.user.avatarUrl)
+
+  const updatedMsg = qc.getQueryData<MessagesInfiniteData>(['messages', 'ch-1'])?.pages[0][0]
+  assert.equal(updatedMsg?.author.displayName, 'Alice New')
+  assert.equal(updatedMsg?.author.avatarUrl, userFrame.d.user.avatarUrl)
+  assert.equal(updatedMsg?.replyTo?.displayName, 'Alice New')
+})

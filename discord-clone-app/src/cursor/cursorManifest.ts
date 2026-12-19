@@ -61,17 +61,26 @@ const TEXT_SELECTOR = [
 ].join(', ')
 
 export function detectCursorState(target: EventTarget | null): CursorVisualState {
-  if (!target || typeof Element === 'undefined' || !(target instanceof Element)) {
+  if (!target || typeof Element === 'undefined') {
+    return 'idle'
+  }
+  const el =
+    target instanceof Element
+      ? target
+      : typeof Node !== 'undefined' && target instanceof Node
+        ? target.parentElement
+        : null
+  if (!el) {
     return 'idle'
   }
 
-  if (target.closest('[aria-busy="true"], [data-cursor-busy="true"]')) {
+  if (el.closest('[aria-busy="true"], [data-cursor-busy="true"]')) {
     return 'busy'
   }
-  if (target.closest(TEXT_SELECTOR)) {
+  if (el.closest(TEXT_SELECTOR)) {
     return 'text'
   }
-  if (target.closest(INTERACTIVE_SELECTOR)) {
+  if (el.closest(INTERACTIVE_SELECTOR)) {
     return 'pointer'
   }
   return 'idle'

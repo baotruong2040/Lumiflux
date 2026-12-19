@@ -1,7 +1,8 @@
 import type { QueryClient } from '@tanstack/react-query'
-import type { Channel, Guild, GuildMember, Message } from '../../core/api'
+import type { Channel, DMChannel, Guild, GuildMember, Message } from '../../core/api'
 import type { GatewayEvent } from '../../core/gateway'
-import { sendDesktopNotification, shouldNotifyForMessage } from '../../core/platform'
+import { isAppWindowFocused, sendDesktopNotification, shouldNotifyForMessage } from '../../core/platform'
+import { useAuthStore } from '../auth/store/authStore'
 import {
   applyReactionAdd,
   applyReactionRemove,
@@ -44,13 +45,13 @@ export function applyGatewayEventToCache(
         upsertIncomingMessage(old, msg),
       )
       useTypingStore.getState().clearUserTyping(event.d.channelId, event.d.author.id)
+      const currentChannelId =
+        activeChannelId !== undefined
+          ? activeChannelId
+          : useWorkspaceStore.getState().activeChannelId
       const isDm = event.d.guildId === null
       if (isDm) {
         void queryClient.invalidateQueries({ queryKey: ['dms'] })
-        const currentChannelId =
-          activeChannelId !== undefined
-            ? activeChannelId
-            : useWorkspaceStore.getState().activeChannelId
         if (
           event.d.channelId !== currentChannelId &&
           (!currentUserId || event.d.author.id !== currentUserId)
@@ -62,6 +63,8 @@ export function applyGatewayEventToCache(
       const notifPrefs = useNotificationStore.getState()
       const isSelf = Boolean(currentUserId && event.d.author.id === currentUserId)
       const isDocumentHidden = typeof document !== 'undefined' && document.hidden
+      const isWindowFocused = isAppWindowFocused()
+      const isActiveChannel = Boolean(currentChannelId && event.d.channelId === currentChannelId)
       if (
         shouldNotifyForMessage({
           enabled: notifPrefs.enabled,
@@ -69,6 +72,8 @@ export function applyGatewayEventToCache(
           isDm,
           isSelf,
           isDocumentHidden,
+          isWindowFocused,
+          isActiveChannel,
         })
       ) {
         const sender = event.d.author.displayName || event.d.author.username
@@ -215,6 +220,82 @@ export function applyGatewayEventToCache(
         queryClient.removeQueries({ queryKey: ['channels', guildId] })
         queryClient.removeQueries({ queryKey: ['members', guildId] })
       }
+      return
+    }
+
+    case 'GUILD_UPDATE': {
+      const { guild } = event.d
+      queryClient.setQueryData<Guild[]>(['guilds'], (old) =>
+        old ? old.map((g) => (g.id === guild.id ? { ...g, ...guild } : g)) : old,
+      )
+      return
+    }
+
+    case 'USER_UPDATE': {
+      const { user } = event.d
+      const currentAuthUser = useAuthStore.getState().user
+      if (currentAuthUser && currentAuthUser.id === user.id) {
+        useAuthStore.getState().setUser({
+          ...currentAuthUser,
+          displayName: user.displayName,
+          avatarUrl: user.avatarUrl,
+        })
+      }
+      queryClient.setQueriesData<GuildMember[]>({ queryKey: ['members'] }, (old) =>
+        old
+          ? old.map((m) =>
+              m.userId === user.id
+                ? {
+                    ...m,
+                    user: {
+                      ...m.user,
+                      displayName: user.displayName,
+                      avatarUrl: user.avatarUrl,
+                    },
+                  }
+                : m,
+            )
+          : old,
+      )
+      queryClient.setQueryData<DMChannel[]>(['dms'], (old) =>
+        old
+          ? old.map((dm) =>
+              dm.peer.id === user.id
+                ? {
+                    ...dm,
+                    peer: {
+                      ...dm.peer,
+                      displayName: user.displayName,
+                      avatarUrl: user.avatarUrl,
+                    },
+                  }
+                : dm,
+            )
+          : old,
+      )
+      queryClient.setQueriesData<MessagesInfiniteData>({ queryKey: ['messages'] }, (old) => {
+        if (!old) return old
+        let changed = false
+        const nextPages = old.pages.map((page) =>
+          page.map((msg) => {
+            const matchAuthor = msg.author.id === user.id
+            const matchReply = msg.replyTo && msg.replyTo.authorId === user.id
+            if (!matchAuthor && !matchReply) return msg
+            changed = true
+            return {
+              ...msg,
+              author: matchAuthor
+                ? { ...msg.author, displayName: user.displayName, avatarUrl: user.avatarUrl }
+                : msg.author,
+              replyTo:
+                matchReply && msg.replyTo
+                  ? { ...msg.replyTo, displayName: user.displayName }
+                  : msg.replyTo,
+            }
+          }),
+        )
+        return changed ? { ...old, pages: nextPages } : old
+      })
       return
     }
 

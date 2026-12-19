@@ -179,6 +179,26 @@ export const guildDeleteFrameSchema = z.object({
   }),
 })
 
+export const guildUpdateFrameSchema = z.object({
+  t: z.literal('GUILD_UPDATE'),
+  d: z.object({
+    guild: z.object({
+      id: z.string(),
+      name: z.string(),
+      iconUrl: z.string().nullish().transform((v) => v ?? null),
+      ownerId: z.string(),
+      createdAt: z.string(),
+    }),
+  }),
+})
+
+export const userUpdateFrameSchema = z.object({
+  t: z.literal('USER_UPDATE'),
+  d: z.object({
+    user: publicUserSchema,
+  }),
+})
+
 export const presenceUpdateFrameSchema = z.object({
   t: z.literal('PRESENCE_UPDATE'),
   d: z.object({
@@ -213,7 +233,9 @@ export const gatewayEventSchema = z.discriminatedUnion('t', [
   guildMemberAddFrameSchema,
   guildMemberUpdateFrameSchema,
   guildMemberRemoveFrameSchema,
+  guildUpdateFrameSchema,
   guildDeleteFrameSchema,
+  userUpdateFrameSchema,
   presenceUpdateFrameSchema,
   userTypingFrameSchema,
 ])

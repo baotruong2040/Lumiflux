@@ -112,7 +112,7 @@
 
 .search-result-btn:hover {
   background-color: var(--bg-modifier-hover);
-  border-color: var(--accent-primary);
+  border-color: var(--accent-beam);
 }
 
 .search-result-meta {

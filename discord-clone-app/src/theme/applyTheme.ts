@@ -10,6 +10,8 @@ export const PRESET_THEMES = [
 export type PresetThemeId = (typeof PRESET_THEMES)[number]
 export type ThemeBaseMode = 'dark' | 'light'
 
+export const DEFAULT_THEME: PresetThemeId = 'steam-blue'
+
 export interface PresetThemeMeta {
   id: PresetThemeId
   label: string
@@ -20,8 +22,15 @@ export interface PresetThemeMeta {
 
 export const PRESET_THEME_METADATA: readonly PresetThemeMeta[] = [
   {
+    id: 'steam-blue',
+    label: 'Steam Blue (mặc định)',
+    description: 'Tông xanh đá phiến đậm gợi cảm hứng không gian máy tính cổ điển.',
+    base: 'dark',
+    swatches: ['#141b24', '#10161e', '#1b5ec9'],
+  },
+  {
     id: 'lumiflux-dark',
-    label: 'Obsidian mặc định',
+    label: 'Obsidian tối',
     description: 'Nền than tối ấm kết hợp điểm nhấn đồng hổ phách dịu mắt.',
     base: 'dark',
     swatches: ['#1e2024', '#17191d', '#bd4f12'],
@@ -32,13 +41,6 @@ export const PRESET_THEME_METADATA: readonly PresetThemeMeta[] = [
     description: 'Nền giấy ngà ấm rõ chữ ban ngày và đường viền sắc nét.',
     base: 'light',
     swatches: ['#faf8f4', '#f0ede6', '#b3490e'],
-  },
-  {
-    id: 'steam-blue',
-    label: 'Steam Blue',
-    description: 'Tông xanh đá phiến đậm gợi cảm hứng không gian máy tính cổ điển.',
-    base: 'dark',
-    swatches: ['#141b24', '#10161e', '#1b5ec9'],
   },
   {
     id: 'neon-arcade',
@@ -95,41 +97,41 @@ export const HEX_COLOR_REGEX = /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/
 
 export const BASE_THEME_DEFAULTS: Record<ThemeBaseMode, Record<AllowedThemeToken, string>> = {
   dark: {
-    '--bg-primary': '#1e2024',
-    '--bg-secondary': '#17191d',
-    '--bg-secondary-alt': '#131519',
-    '--bg-tertiary': '#0f1114',
-    '--bg-floating': '#121418',
-    '--input-bg': '#131519',
-    '--input-border': '#6d7078',
-    '--input-border-focus': '#f0a957',
-    '--text-primary': '#f4f1ea',
-    '--text-secondary': '#cbc7be',
-    '--text-muted': '#9f9b92',
-    '--text-link': '#f0a957',
-    '--brand-primary': '#bd4f12',
-    '--brand-hover': '#a3430e',
-    '--brand-active': '#8c390b',
+    '--bg-primary': '#141b24',
+    '--bg-secondary': '#10161e',
+    '--bg-secondary-alt': '#0c1118',
+    '--bg-tertiary': '#090d13',
+    '--bg-floating': '#0e141c',
+    '--input-bg': '#0e141c',
+    '--input-border': '#68788d',
+    '--input-border-focus': '#68b5ff',
+    '--text-primary': '#edf2f7',
+    '--text-secondary': '#c4d0de',
+    '--text-muted': '#93a4b8',
+    '--text-link': '#68b5ff',
+    '--brand-primary': '#1b5ec9',
+    '--brand-hover': '#164ea8',
+    '--brand-active': '#12408c',
     '--brand-text': '#ffffff',
-    '--accent-beam': '#f0a957',
-    '--focus-color': '#f0a957',
-    '--status-success': '#2fb36d',
+    '--accent-beam': '#68b5ff',
+    '--focus-color': '#68b5ff',
+    '--status-success': '#30c47a',
     '--status-success-btn': '#167542',
     '--status-success-btn-hover': '#115e35',
     '--status-warning': '#f2bd4e',
-    '--status-warning-banner-bg': '#9a440c',
+    '--status-warning-banner-bg': '#8f450b',
     '--status-warning-banner-text': '#fff8eb',
     '--status-danger': '#c53035',
     '--status-danger-hover': '#a12529',
     '--status-danger-text': '#ff9498',
     '--status-danger-bg': '#311d20',
     '--status-danger-border': '#c53035',
-    '--role-owner-bg': '#2c2518',
+    '--role-owner-bg': '#2b2316',
     '--role-owner-text': '#f2bd4e',
-    '--role-admin-bg': '#2d2016',
-    '--role-admin-text': '#f0a957',
-    '--role-member-bg': '#25282e',
-    '--role-member-text': '#cbc7be',
+    '--role-admin-bg': '#152538',
+    '--role-admin-text': '#7bc0ff',
+    '--role-member-bg': '#1d2633',
+    '--role-member-text': '#c4d0de',
   },
   light: {
     '--bg-primary': '#faf8f4',

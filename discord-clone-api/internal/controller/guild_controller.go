@@ -18,6 +18,8 @@ type GuildUseCase interface {
 	ListMyGuilds(ctx context.Context, userID uuid.UUID) ([]domain.Guild, error)
 	GetGuild(ctx context.Context, userID, guildID uuid.UUID) (*domain.Guild, error)
 	UpdateGuild(ctx context.Context, userID, guildID uuid.UUID, input service.UpdateGuildInput) (*domain.Guild, error)
+	MaxIconBytes() int64
+	UploadGuildIcon(ctx context.Context, userID, guildID uuid.UUID, data []byte) (*domain.Guild, error)
 	DeleteGuild(ctx context.Context, userID, guildID uuid.UUID) error
 	ListMembers(ctx context.Context, userID, guildID uuid.UUID) ([]domain.GuildMember, error)
 	UpdateMemberRole(ctx context.Context, actorID, guildID, targetUserID uuid.UUID, newRole domain.Role) (*domain.GuildMember, error)
@@ -115,6 +117,27 @@ func (ctrl *GuildController) Update(c *gin.Context) {
 		IconURL:    req.IconURL.Value,
 		IconURLSet: req.IconURL.Set,
 	})
+	if err != nil {
+		WriteError(c, err)
+		return
+	}
+
+	c.JSON(http.StatusOK, dto.ToGuildResponse(*guild))
+}
+
+// UploadIcon handles POST /api/v1/guilds/:guildId/icon (multipart form field "file").
+func (ctrl *GuildController) UploadIcon(c *gin.Context) {
+	userID, guildID, ok := ctrl.requireUserAndGuildID(c)
+	if !ok {
+		return
+	}
+
+	data, ok := readMultipartImage(c, ctrl.guilds.MaxIconBytes())
+	if !ok {
+		return
+	}
+
+	guild, err := ctrl.guilds.UploadGuildIcon(c.Request.Context(), userID, guildID, data)
 	if err != nil {
 		WriteError(c, err)
 		return

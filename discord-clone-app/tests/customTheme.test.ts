@@ -104,9 +104,9 @@ test('useThemeStore applies, persists, and resets custom JSON themes', () => {
   assert.ok(storage.getItem(CUSTOM_THEME_STORAGE_KEY)?.includes('Custom Obsidian'))
 
   useThemeStore.getState().resetCustomTheme()
-  assert.equal(useThemeStore.getState().theme, 'lumiflux-dark')
+  assert.equal(useThemeStore.getState().theme, 'steam-blue')
   assert.equal(useThemeStore.getState().customTheme, null)
-  assert.equal(storage.getItem(THEME_STORAGE_KEY), 'lumiflux-dark')
+  assert.equal(storage.getItem(THEME_STORAGE_KEY), 'steam-blue')
   assert.equal(storage.getItem(CUSTOM_THEME_STORAGE_KEY), null)
 
   storage.clear()

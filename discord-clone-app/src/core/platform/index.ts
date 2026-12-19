@@ -13,6 +13,7 @@ export type {
 } from './storage'
 export {
   getNotificationPermission,
+  isAppWindowFocused,
   requestNotificationPermission,
   sendDesktopNotification,
   shouldNotifyForMessage,

@@ -76,7 +76,7 @@
 
 .lightbox-action-btn:hover {
   background-color: var(--bg-modifier-hover);
-  border-color: var(--accent-primary);
+  border-color: var(--accent-beam);
 }
 
 .lightbox-close-btn,
@@ -96,7 +96,7 @@
 .lightbox-close-btn:hover,
 .lightbox-nav-btn:hover {
   background-color: var(--bg-modifier-hover);
-  border-color: var(--accent-primary);
+  border-color: var(--accent-beam);
 }
 
 .lightbox-action-btn:focus-visible,

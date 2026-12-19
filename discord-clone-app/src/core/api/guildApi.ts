@@ -26,6 +26,12 @@ export const guildApi = {
     return httpClient.patch<Guild>(`/api/v1/guilds/${guildId}`, payload)
   },
 
+  uploadGuildIcon(guildId: string, file: File): Promise<Guild> {
+    const formData = new FormData()
+    formData.append('file', file)
+    return httpClient.post<Guild>(`/api/v1/guilds/${guildId}/icon`, formData)
+  },
+
   deleteGuild(guildId: string): Promise<void> {
     return httpClient.delete<void>(`/api/v1/guilds/${guildId}`)
   },

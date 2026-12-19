@@ -127,13 +127,43 @@ export function PixelCursor() {
       }
     }
 
+    function syncFromCoords(clientX: number, clientY: number, fallbackTarget: EventTarget | null) {
+      posRef.current.x = clientX
+      posRef.current.y = clientY
+      visibleRef.current = true
+      const resolvedTarget =
+        typeof document.elementFromPoint === 'function'
+          ? (document.elementFromPoint(clientX, clientY) ?? fallbackTarget)
+          : fallbackTarget
+      visualStateRef.current = detectCursorState(resolvedTarget)
+      scheduleRender()
+    }
+
     function handlePointerMove(e: PointerEvent) {
       if (e.pointerType !== 'mouse') return
-      posRef.current.x = e.clientX
-      posRef.current.y = e.clientY
-      visibleRef.current = true
-      visualStateRef.current = detectCursorState(e.target)
-      scheduleRender()
+      syncFromCoords(e.clientX, e.clientY, e.target)
+    }
+
+    function handleMouseMove(e: MouseEvent) {
+      syncFromCoords(e.clientX, e.clientY, e.target)
+    }
+
+    function handlePointerUp(e: PointerEvent) {
+      if (e.pointerType !== 'mouse') return
+      syncFromCoords(e.clientX, e.clientY, e.target)
+    }
+
+    function handlePointerCancel(e: PointerEvent) {
+      if (e.pointerType !== 'mouse') return
+      if (e.clientX !== 0 || e.clientY !== 0) {
+        syncFromCoords(e.clientX, e.clientY, e.target)
+      }
+    }
+
+    function handleDragEvent(e: DragEvent) {
+      if (e.clientX !== 0 || e.clientY !== 0) {
+        syncFromCoords(e.clientX, e.clientY, e.target)
+      }
     }
 
     function handlePointerLeave() {
@@ -141,14 +171,34 @@ export function PixelCursor() {
       scheduleRender()
     }
 
+    function handleVisibilityChange() {
+      if (document.hidden) {
+        handlePointerLeave()
+      }
+    }
+
     window.addEventListener('pointermove', handlePointerMove, { passive: true })
+    window.addEventListener('mousemove', handleMouseMove, { passive: true })
+    window.addEventListener('pointerup', handlePointerUp, { passive: true })
+    window.addEventListener('pointercancel', handlePointerCancel, { passive: true })
+    window.addEventListener('dragover', handleDragEvent, { passive: true })
+    window.addEventListener('dragend', handleDragEvent, { passive: true })
     document.addEventListener('pointerleave', handlePointerLeave)
+    document.addEventListener('mouseleave', handlePointerLeave)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
     window.addEventListener('blur', handlePointerLeave)
 
     return () => {
       root.classList.remove('pixel-cursor-active')
       window.removeEventListener('pointermove', handlePointerMove)
+      window.removeEventListener('mousemove', handleMouseMove)
+      window.removeEventListener('pointerup', handlePointerUp)
+      window.removeEventListener('pointercancel', handlePointerCancel)
+      window.removeEventListener('dragover', handleDragEvent)
+      window.removeEventListener('dragend', handleDragEvent)
       document.removeEventListener('pointerleave', handlePointerLeave)
+      document.removeEventListener('mouseleave', handlePointerLeave)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
       window.removeEventListener('blur', handlePointerLeave)
       if (rafIdRef.current !== null) {
         window.cancelAnimationFrame(rafIdRef.current)

@@ -5,6 +5,7 @@ import test from 'node:test'
 import { storage } from '../src/core/platform/storage.ts'
 import {
   CursorManifestSchema,
+  detectCursorState,
   shouldDisablePixelCursor,
 } from '../src/cursor/cursorManifest.ts'
 import { CURSOR_STORAGE_KEY, normalizeCursorPack, useCursorStore } from '../src/cursor/cursorStore.ts'
@@ -56,4 +57,53 @@ test('useCursorStore defaults to system cursor and persists explicit selection',
   assert.equal(useCursorStore.getState().packId, 'system')
   assert.equal(storage.getItem(CURSOR_STORAGE_KEY), 'system')
   storage.clear()
+})
+
+test('detectCursorState resolves Element and Text-node parentElement targets safely', () => {
+  const prevElement = (globalThis as unknown as { Element?: unknown }).Element
+  const prevNode = (globalThis as unknown as { Node?: unknown }).Node
+
+  class MockElement {
+    private readonly selectorMatch: string | null
+    constructor(selectorMatch: string | null) {
+      this.selectorMatch = selectorMatch
+    }
+    closest(selector: string): MockElement | null {
+      if (!this.selectorMatch) return null
+      return selector.split(',').some((s) => s.trim() === this.selectorMatch) ? this : null
+    }
+  }
+
+  class MockNode {
+    readonly parentElement: MockElement | null
+    constructor(parentElement: MockElement | null) {
+      this.parentElement = parentElement
+    }
+  }
+
+  ;(globalThis as unknown as { Element: unknown }).Element = MockElement
+  ;(globalThis as unknown as { Node: unknown }).Node = MockNode
+
+  try {
+    assert.equal(detectCursorState(new MockElement('button')), 'pointer')
+    assert.equal(detectCursorState(new MockElement('textarea')), 'text')
+    assert.equal(detectCursorState(new MockElement('[aria-busy="true"]')), 'busy')
+    assert.equal(detectCursorState(new MockElement(null)), 'idle')
+    // Text node inside a button/textarea after browser text selection
+    assert.equal(detectCursorState(new MockNode(new MockElement('textarea'))), 'text')
+    assert.equal(detectCursorState(new MockNode(new MockElement('button'))), 'pointer')
+    assert.equal(detectCursorState(new MockNode(null)), 'idle')
+    assert.equal(detectCursorState(null), 'idle')
+  } finally {
+    if (prevElement === undefined) {
+      delete (globalThis as unknown as { Element?: unknown }).Element
+    } else {
+      ;(globalThis as unknown as { Element: unknown }).Element = prevElement
+    }
+    if (prevNode === undefined) {
+      delete (globalThis as unknown as { Node?: unknown }).Node
+    } else {
+      ;(globalThis as unknown as { Node: unknown }).Node = prevNode
+    }
+  }
 })

@@ -1,5 +1,5 @@
 import type { Guild } from '../../../core/api'
-import { getInitials } from '../utils/workspaceHelpers'
+import { Avatar } from './Avatar'
 import { InviteCodeIcon, MessageCircleIcon, PlusIcon } from './Icons'
 
 export interface ServerBarProps {
@@ -74,17 +74,13 @@ export function ServerBar({
                 aria-current={isActive ? 'true' : undefined}
                 aria-pressed={isActive}
               >
-                {guild.iconUrl ? (
-                  <img
-                    src={guild.iconUrl}
-                    alt={guild.name}
-                    width={44}
-                    height={44}
-                    className="ws-server-avatar"
-                  />
-                ) : (
-                  <span>{getInitials(guild.name)}</span>
-                )}
+                <Avatar
+                  src={guild.iconUrl}
+                  label={guild.name}
+                  alt={guild.name}
+                  size={44}
+                  className="ws-server-avatar"
+                />
               </button>
             </div>
           )

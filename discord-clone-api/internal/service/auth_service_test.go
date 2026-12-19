@@ -1,7 +1,9 @@
 package service
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"strings"
 	"sync"
 	"testing"
@@ -430,4 +432,103 @@ func TestAuthService_GetAndUpdateMe(t *testing.T) {
 	// Unknown user
 	_, err = svc.GetMe(ctx, uuid.Must(uuid.NewV7()))
 	assert.ErrorIs(t, err, domain.ErrNotFound)
+}
+
+type recordingUserPublisher struct {
+	mu      sync.Mutex
+	updates []domain.User
+}
+
+func (p *recordingUserPublisher) PublishUserUpdate(_ context.Context, _ []uuid.UUID, _ []uuid.UUID, user domain.User) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.updates = append(p.updates, user)
+}
+
+func TestAuthService_UploadAvatarAndPublish(t *testing.T) {
+	svc, _, _, _ := newTestAuthService()
+	pub := &recordingUserPublisher{}
+	mediaSvc := NewMediaService(newMemoryObjectStore(), 5*1024*1024)
+	svc.WithMedia(mediaSvc).WithRealtime(nil, nil, pub)
+
+	ctx := context.Background()
+	reg, err := svc.Register(ctx, RegisterInput{
+		Username:    "avatar_user",
+		Email:       "avatar@example.com",
+		DisplayName: "Avatar User",
+		Password:    "Password123!",
+	})
+	require.NoError(t, err)
+
+	pngBytes := makeTestPNG(4, 4)
+	updated, err := svc.UploadAvatar(ctx, reg.User.ID, pngBytes)
+	require.NoError(t, err)
+	require.NotNil(t, updated.AvatarURL)
+	assert.True(t, strings.HasPrefix(*updated.AvatarURL, "/api/v1/media/users/"))
+
+	firstURL := *updated.AvatarURL
+	firstKey, ok := managedMediaKeyFromURL(firstURL)
+	require.True(t, ok)
+
+	// Re-upload replaces image and cleans up old object.
+	updated2, err := svc.UploadAvatar(ctx, reg.User.ID, pngBytes)
+	require.NoError(t, err)
+	require.NotNil(t, updated2.AvatarURL)
+	assert.NotEqual(t, firstURL, *updated2.AvatarURL)
+	_, _, _, err = mediaSvc.store.GetObject(ctx, firstKey)
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+
+	// Clearing avatarUrl removes the active managed object and publishes USER_UPDATE.
+	secondKey, ok := managedMediaKeyFromURL(*updated2.AvatarURL)
+	require.True(t, ok)
+	cleared, err := svc.UpdateMe(ctx, reg.User.ID, UpdateProfileInput{AvatarURL: nil, AvatarURLSet: true})
+	require.NoError(t, err)
+	assert.Nil(t, cleared.AvatarURL)
+	_, _, _, err = mediaSvc.store.GetObject(ctx, secondKey)
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+
+	pub.mu.Lock()
+	defer pub.mu.Unlock()
+	assert.Len(t, pub.updates, 3)
+}
+
+type memoryObjectStore struct {
+	mu      sync.Mutex
+	objects map[string][]byte
+}
+
+func newMemoryObjectStore() *memoryObjectStore {
+	return &memoryObjectStore{objects: make(map[string][]byte)}
+}
+
+func (m *memoryObjectStore) EnsureBucket(_ context.Context) error { return nil }
+
+func (m *memoryObjectStore) PutObject(_ context.Context, key, _ string, data []byte) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cp := make([]byte, len(data))
+	copy(cp, data)
+	m.objects[key] = cp
+	return nil
+}
+
+func (m *memoryObjectStore) GetObject(_ context.Context, key string) (io.ReadCloser, string, int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	data, ok := m.objects[key]
+	if !ok {
+		return nil, "", 0, domain.NewError(domain.ErrNotFound, "ATTACHMENT_NOT_FOUND", "object not found")
+	}
+	return io.NopCloser(bytes.NewReader(data)), "image/png", int64(len(data)), nil
+}
+
+func (m *memoryObjectStore) DeleteObject(_ context.Context, key string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.objects, key)
+	return nil
+}
+
+func (m *memoryObjectStore) PresignPut(_ context.Context, _, _ string, _ time.Duration) (string, error) {
+	return "", nil
 }

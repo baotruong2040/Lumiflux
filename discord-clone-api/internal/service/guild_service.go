@@ -31,6 +31,7 @@ type GuildService struct {
 	presence      domain.PresenceReader
 	subscriptions domain.GuildSubscriptionManager
 	publisher     domain.GuildEventPublisher
+	media         *MediaService
 }
 
 // NewGuildService constructs a GuildService with optional presence, subscription, and event publisher hooks.
@@ -54,6 +55,17 @@ func NewGuildService(
 	}
 }
 
+// WithMedia enables validated guild icon uploads and cleanup via MediaService.
+func (s *GuildService) WithMedia(media *MediaService) *GuildService {
+	s.media = media
+	return s
+}
+
+// MaxIconBytes returns the maximum allowed guild icon upload size in bytes.
+func (s *GuildService) MaxIconBytes() int64 {
+	return s.media.MaxBytes()
+}
+
 // CreateGuild creates a guild together with its default #general text channel and owner membership.
 func (s *GuildService) CreateGuild(ctx context.Context, ownerID uuid.UUID, input CreateGuildInput) (*domain.Guild, error) {
 	name, err := validateGuildName(input.Name)
@@ -61,7 +73,7 @@ func (s *GuildService) CreateGuild(ctx context.Context, ownerID uuid.UUID, input
 		return nil, err
 	}
 
-	iconURL, err := validateOptionalHTTPURL(input.IconURL, "iconUrl")
+	iconURL, err := validateOptionalMediaOrHTTPURL(input.IconURL, "iconUrl", MediaKindGuilds)
 	if err != nil {
 		return nil, err
 	}
@@ -119,7 +131,7 @@ func (s *GuildService) GetGuild(ctx context.Context, userID, guildID uuid.UUID) 
 
 // UpdateGuild updates guild name and/or iconUrl; only the guild owner is permitted.
 func (s *GuildService) UpdateGuild(ctx context.Context, userID, guildID uuid.UUID, input UpdateGuildInput) (*domain.Guild, error) {
-	_, member, err := loadGuildAndMember(ctx, s.guilds, userID, guildID)
+	existing, member, err := loadGuildAndMember(ctx, s.guilds, userID, guildID)
 	if err != nil {
 		return nil, err
 	}
@@ -138,14 +150,62 @@ func (s *GuildService) UpdateGuild(ctx context.Context, userID, guildID uuid.UUI
 		params.Name = &name
 	}
 	if input.IconURLSet {
-		iconURL, err := validateOptionalHTTPURL(input.IconURL, "iconUrl")
+		iconURL, err := validateOptionalMediaOrHTTPURL(input.IconURL, "iconUrl", MediaKindGuilds)
 		if err != nil {
 			return nil, err
 		}
 		params.IconURL = iconURL
 	}
 
-	return s.guilds.Update(ctx, guildID, params)
+	updated, err := s.guilds.Update(ctx, guildID, params)
+	if err != nil {
+		return nil, err
+	}
+
+	if input.IconURLSet && existing.IconURL != nil {
+		if updated.IconURL == nil || *updated.IconURL != *existing.IconURL {
+			s.media.DeleteManagedURL(ctx, existing.IconURL)
+		}
+	}
+
+	s.publisher.PublishGuildUpdate(ctx, *updated)
+	return updated, nil
+}
+
+// UploadGuildIcon validates and stores a new guild icon; only the guild owner is permitted.
+func (s *GuildService) UploadGuildIcon(ctx context.Context, userID, guildID uuid.UUID, data []byte) (*domain.Guild, error) {
+	if s.media == nil {
+		return nil, domain.NewError(domain.ErrValidation, "VALIDATION_ERROR", "guild icon uploads are not enabled")
+	}
+
+	existing, member, err := loadGuildAndMember(ctx, s.guilds, userID, guildID)
+	if err != nil {
+		return nil, err
+	}
+	if member.Role != domain.RoleOwner {
+		return nil, domain.NewError(domain.ErrForbidden, "FORBIDDEN", "only guild owner can update the guild icon")
+	}
+
+	publicURL, storageKey, err := s.media.StoreAvatar(ctx, MediaKindGuilds, guildID, data)
+	if err != nil {
+		return nil, err
+	}
+
+	updated, err := s.guilds.Update(ctx, guildID, domain.UpdateGuildParams{
+		IconURL:    &publicURL,
+		IconURLSet: true,
+	})
+	if err != nil {
+		s.media.DeleteObject(ctx, storageKey)
+		return nil, err
+	}
+
+	if existing.IconURL != nil && *existing.IconURL != publicURL {
+		s.media.DeleteManagedURL(ctx, existing.IconURL)
+	}
+
+	s.publisher.PublishGuildUpdate(ctx, *updated)
+	return updated, nil
 }
 
 // DeleteGuild deletes a guild; only the guild owner is permitted.
@@ -297,7 +357,7 @@ func validateGuildName(raw string) (string, error) {
 	return name, nil
 }
 
-func validateOptionalHTTPURL(raw *string, field string) (*string, error) {
+func validateOptionalMediaOrHTTPURL(raw *string, field, expectedKind string) (*string, error) {
 	if raw == nil {
 		return nil, nil
 	}
@@ -305,8 +365,8 @@ func validateOptionalHTTPURL(raw *string, field string) (*string, error) {
 	if trimmed == "" {
 		return nil, nil
 	}
-	if len(trimmed) > 2048 || !isValidHTTPURL(trimmed) {
-		return nil, domain.NewError(domain.ErrValidation, "VALIDATION_ERROR", fmt.Sprintf("%s must be a valid http or https URL", field))
+	if !isValidMediaOrHTTPURL(trimmed, expectedKind) {
+		return nil, domain.NewError(domain.ErrValidation, "VALIDATION_ERROR", fmt.Sprintf("%s must be a valid http/https URL or managed media path", field))
 	}
 	return &trimmed, nil
 }

@@ -7,6 +7,9 @@ export const guildNameSchema = z
   .min(1, 'Tên server không được để trống')
   .max(100, 'Tên server tối đa 100 ký tự')
 
+const MANAGED_MEDIA_URL_REGEX =
+  /^\/api\/v1\/media\/(users|guilds)\/[0-9a-fA-F-]{36}\/[0-9a-fA-F-]{36}\.(png|jpg|webp|gif)$/
+
 export const optionalUrlSchema = z
   .string()
   .trim()
@@ -14,6 +17,9 @@ export const optionalUrlSchema = z
     (val) => {
       if (!val) return true
       if (val.length > 2048) return false
+      if (val.startsWith('/api/v1/media/')) {
+        return MANAGED_MEDIA_URL_REGEX.test(val)
+      }
       try {
         const parsed = new URL(val)
         return parsed.protocol === 'http:' || parsed.protocol === 'https:'
@@ -21,7 +27,7 @@ export const optionalUrlSchema = z
         return false
       }
     },
-    { message: 'URL phải bắt đầu bằng http:// hoặc https://' },
+    { message: 'URL phải bắt đầu bằng http://, https:// hoặc là đường dẫn ảnh đã tải lên' },
   )
 
 export const createGuildSchema = z.object({

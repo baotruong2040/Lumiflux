@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -250,7 +251,14 @@ type recordingGuildPublisher struct {
 		guildID uuid.UUID
 		user    domain.User
 	}
+	updatedGuilds []domain.Guild
 	deletedGuilds []uuid.UUID
+}
+
+func (p *recordingGuildPublisher) PublishGuildUpdate(_ context.Context, guild domain.Guild) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.updatedGuilds = append(p.updatedGuilds, guild)
 }
 
 func (p *recordingGuildPublisher) PublishGuildMemberAdd(_ context.Context, _ uuid.UUID, member domain.GuildMember) {
@@ -449,4 +457,42 @@ func TestGuildService_RoleManagementAndOwnershipTransfer(t *testing.T) {
 	lastTwo := pub.membersUpd[len(pub.membersUpd)-2:]
 	assert.Equal(t, memberUpdateCall{guildID: guild.ID, userID: memberID, role: domain.RoleOwner}, lastTwo[0])
 	assert.Equal(t, memberUpdateCall{guildID: guild.ID, userID: ownerID, role: domain.RoleAdmin}, lastTwo[1])
+}
+
+func TestGuildService_UploadGuildIcon_OwnerOnlyAndPublishes(t *testing.T) {
+	repo := newStubGuildRepo()
+	pub := &recordingGuildPublisher{}
+	mediaSvc := NewMediaService(newMemoryObjectStore(), 5*1024*1024)
+	ownerID := idgen.MustUUIDv7()
+	adminID := idgen.MustUUIDv7()
+	repo.seedUser(ownerID, "owner_icon")
+	repo.seedUser(adminID, "admin_icon")
+
+	svc := NewGuildService(repo, nil, &spySubManager{}, pub).WithMedia(mediaSvc)
+	guild, err := svc.CreateGuild(context.Background(), ownerID, CreateGuildInput{Name: "Icon Guild"})
+	require.NoError(t, err)
+
+	repo.members[guild.ID][adminID] = domain.GuildMember{
+		GuildID: guild.ID,
+		UserID:  adminID,
+		Role:    domain.RoleAdmin,
+		User:    repo.users[adminID],
+	}
+
+	pngBytes := makeTestPNG(4, 4)
+
+	// Non-owner admin must be rejected.
+	_, err = svc.UploadGuildIcon(context.Background(), adminID, guild.ID, pngBytes)
+	assert.ErrorIs(t, err, domain.ErrForbidden)
+
+	// Owner succeeds and GUILD_UPDATE event is emitted.
+	updated, err := svc.UploadGuildIcon(context.Background(), ownerID, guild.ID, pngBytes)
+	require.NoError(t, err)
+	require.NotNil(t, updated.IconURL)
+	assert.True(t, strings.HasPrefix(*updated.IconURL, "/api/v1/media/guilds/"))
+
+	pub.mu.Lock()
+	defer pub.mu.Unlock()
+	require.Len(t, pub.updatedGuilds, 1)
+	assert.Equal(t, *updated.IconURL, *pub.updatedGuilds[0].IconURL)
 }

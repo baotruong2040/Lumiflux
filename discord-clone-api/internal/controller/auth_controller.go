@@ -19,6 +19,8 @@ type AuthUseCase interface {
 	Logout(ctx context.Context, refreshToken string) error
 	GetMe(ctx context.Context, userID uuid.UUID) (*domain.User, error)
 	UpdateMe(ctx context.Context, userID uuid.UUID, input service.UpdateProfileInput) (*domain.User, error)
+	MaxAvatarBytes() int64
+	UploadAvatar(ctx context.Context, userID uuid.UUID, data []byte) (*domain.User, error)
 }
 
 // AuthController handles authentication HTTP endpoints.

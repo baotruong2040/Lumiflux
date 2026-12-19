@@ -351,7 +351,16 @@ export function WorkspacePage() {
   ])
 
   const createServerMutation = useMutation({
-    mutationFn: (payload: { name: string; iconUrl: string | null }) => guildApi.createGuild(payload),
+    mutationFn: async (payload: { name: string; iconUrl: string | null; iconFile?: File | null }) => {
+      const created = await guildApi.createGuild({
+        name: payload.name,
+        iconUrl: payload.iconUrl,
+      })
+      if (payload.iconFile) {
+        return guildApi.uploadGuildIcon(created.id, payload.iconFile)
+      }
+      return created
+    },
     onSuccess: async (created) => {
       await queryClient.invalidateQueries({ queryKey: ['guilds'] })
       setMobileNavOpen(false)
@@ -366,6 +375,12 @@ export function WorkspacePage() {
       await queryClient.invalidateQueries({ queryKey: ['guilds'] })
     },
   })
+
+  async function handleUploadGuildIcon(guildId: string, file: File) {
+    const updated = await guildApi.uploadGuildIcon(guildId, file)
+    await queryClient.invalidateQueries({ queryKey: ['guilds'] })
+    return updated
+  }
 
   const joinServerMutation = useMutation({
     mutationFn: (code: string) => guildApi.acceptInvite(code),
@@ -746,6 +761,7 @@ export function WorkspacePage() {
           onSubmit={async (guildId, payload) => {
             await editServerMutation.mutateAsync({ guildId, payload })
           }}
+          onUploadIcon={handleUploadGuildIcon}
         />
 
         <JoinServerModal
