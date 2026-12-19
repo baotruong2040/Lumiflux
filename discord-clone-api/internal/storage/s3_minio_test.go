@@ -26,8 +26,8 @@ func TestLocalStore_CRUDAndTraversalProtection(t *testing.T) {
 
 	rc, contentType, size, err := store.GetObject(ctx, "ch1/att1/test.png")
 	require.NoError(t, err)
-	defer func() { _ = rc.Close() }()
 	got, err := io.ReadAll(rc)
+	require.NoError(t, rc.Close())
 	require.NoError(t, err)
 	assert.Equal(t, pngHeader, got)
 	assert.Equal(t, "image/png", contentType)
@@ -36,6 +36,7 @@ func TestLocalStore_CRUDAndTraversalProtection(t *testing.T) {
 	// Path traversal blocked
 	assert.Error(t, store.PutObject(ctx, "../escape.png", "image/png", pngHeader))
 	assert.Error(t, store.PutObject(ctx, "/abs/escape.png", "image/png", pngHeader))
+	assert.Error(t, store.PutObject(ctx, "C:/escape.png", "image/png", pngHeader))
 
 	require.NoError(t, store.DeleteObject(ctx, "ch1/att1/test.png"))
 	_, _, _, err = store.GetObject(ctx, "ch1/att1/test.png")

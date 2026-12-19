@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -157,7 +158,7 @@ func Load() (*Config, error) {
 		WSHeartbeatInterval:  wsHeartbeatInterval,
 		ShutdownTimeout:      shutdownTimeout,
 		StorageDriver:        strings.ToLower(strings.TrimSpace(getEnvString("STORAGE_DRIVER", "local"))),
-		StorageLocalDir:      getEnvString("STORAGE_LOCAL_DIR", "/tmp/lumiflux-uploads"),
+		StorageLocalDir:      getEnvString("STORAGE_LOCAL_DIR", filepath.Join(os.TempDir(), "lumiflux-uploads")),
 		MinIOEndpoint:        getEnvString("MINIO_ENDPOINT", "127.0.0.1:9000"),
 		MinIOAccessKey:       getEnvString("MINIO_ACCESS_KEY", "lumiflux_minio"),
 		MinIOSecretKey:       getEnvString("MINIO_SECRET_KEY", "lumiflux_minio_secret"),
