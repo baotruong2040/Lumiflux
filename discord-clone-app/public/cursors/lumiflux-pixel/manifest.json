@@ -1,0 +1,35 @@
+{
+  "id": "lumiflux-pixel",
+  "name": "Lumiflux Pixel",
+  "frameSize": 32,
+  "states": {
+    "idle": {
+      "sprite": "idle.png",
+      "frames": 4,
+      "durationMs": 640,
+      "hotspotX": 2,
+      "hotspotY": 2
+    },
+    "pointer": {
+      "sprite": "pointer.png",
+      "frames": 4,
+      "durationMs": 560,
+      "hotspotX": 8,
+      "hotspotY": 2
+    },
+    "text": {
+      "sprite": "text.png",
+      "frames": 4,
+      "durationMs": 720,
+      "hotspotX": 14,
+      "hotspotY": 14
+    },
+    "busy": {
+      "sprite": "busy.png",
+      "frames": 4,
+      "durationMs": 600,
+      "hotspotX": 16,
+      "hotspotY": 16
+    }
+  }
+}

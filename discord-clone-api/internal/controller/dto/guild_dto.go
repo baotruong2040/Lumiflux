@@ -49,6 +49,11 @@ type CreateInviteRequest struct {
 	ExpiresInHours NullableInt `json:"expiresInHours"`
 }
 
+// UpdateMemberRoleRequest represents the JSON body for PATCH /api/v1/guilds/:guildId/members/:userId/role.
+type UpdateMemberRoleRequest struct {
+	Role string `json:"role"`
+}
+
 // GuildResponse matches the Guild schema in api/openapi.yaml.
 type GuildResponse struct {
 	ID        uuid.UUID `json:"id"`

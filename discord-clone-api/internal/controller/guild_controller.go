@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -19,6 +20,7 @@ type GuildUseCase interface {
 	UpdateGuild(ctx context.Context, userID, guildID uuid.UUID, input service.UpdateGuildInput) (*domain.Guild, error)
 	DeleteGuild(ctx context.Context, userID, guildID uuid.UUID) error
 	ListMembers(ctx context.Context, userID, guildID uuid.UUID) ([]domain.GuildMember, error)
+	UpdateMemberRole(ctx context.Context, actorID, guildID, targetUserID uuid.UUID, newRole domain.Role) (*domain.GuildMember, error)
 	LeaveGuild(ctx context.Context, userID, guildID uuid.UUID) error
 }
 
@@ -150,6 +152,40 @@ func (ctrl *GuildController) ListMembers(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, dto.ToGuildMemberResponses(members))
+}
+
+// UpdateMemberRole handles PATCH /api/v1/guilds/:guildId/members/:userId/role.
+func (ctrl *GuildController) UpdateMemberRole(c *gin.Context) {
+	userID, guildID, ok := ctrl.requireUserAndGuildID(c)
+	if !ok {
+		return
+	}
+
+	targetUserID, err := uuid.Parse(c.Param("userId"))
+	if err != nil {
+		WriteErrorStatus(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid userId parameter")
+		return
+	}
+
+	var req dto.UpdateMemberRoleRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		WriteErrorStatus(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid JSON request body")
+		return
+	}
+
+	member, err := ctrl.guilds.UpdateMemberRole(
+		c.Request.Context(),
+		userID,
+		guildID,
+		targetUserID,
+		domain.Role(strings.TrimSpace(req.Role)),
+	)
+	if err != nil {
+		WriteError(c, err)
+		return
+	}
+
+	c.JSON(http.StatusOK, dto.ToGuildMemberResponse(*member))
 }
 
 // Leave handles DELETE /api/v1/guilds/:guildId/members/@me.

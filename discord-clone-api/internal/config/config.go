@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -36,6 +37,14 @@ type Config struct {
 	WSTicketTTL         time.Duration
 	WSHeartbeatInterval time.Duration
 	ShutdownTimeout     time.Duration
+	StorageDriver       string
+	StorageLocalDir     string
+	MinIOEndpoint       string
+	MinIOAccessKey      string
+	MinIOSecretKey      string
+	MinIOBucket         string
+	MinIOUseSSL         bool
+	AttachmentMaxBytes  int64
 }
 
 // Addr returns the HTTP listen address formatted as "host:port" (or ":port" when Host is empty).
@@ -99,6 +108,14 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	minioUseSSL, err := getEnvBool("MINIO_USE_SSL", false)
+	if err != nil {
+		return nil, err
+	}
+	attachmentMaxBytes, err := getEnvInt64("ATTACHMENT_MAX_BYTES", 5*1024*1024)
+	if err != nil {
+		return nil, err
+	}
 
 	appEnv := getEnvString("APP_ENV", "development")
 	defaultHost := "127.0.0.1"
@@ -127,6 +144,14 @@ func Load() (*Config, error) {
 		WSTicketTTL:         wsTicketTTL,
 		WSHeartbeatInterval: wsHeartbeatInterval,
 		ShutdownTimeout:     shutdownTimeout,
+		StorageDriver:       strings.ToLower(strings.TrimSpace(getEnvString("STORAGE_DRIVER", "local"))),
+		StorageLocalDir:     getEnvString("STORAGE_LOCAL_DIR", filepath.Join(os.TempDir(), "lumiflux-uploads")),
+		MinIOEndpoint:       getEnvString("MINIO_ENDPOINT", "127.0.0.1:9000"),
+		MinIOAccessKey:      getEnvString("MINIO_ACCESS_KEY", "lumiflux_minio"),
+		MinIOSecretKey:      getEnvString("MINIO_SECRET_KEY", "lumiflux_minio_secret"),
+		MinIOBucket:         getEnvString("MINIO_BUCKET", "lumiflux-attachments"),
+		MinIOUseSSL:         minioUseSSL,
+		AttachmentMaxBytes:  attachmentMaxBytes,
 	}
 
 	if err := cfg.validate(); err != nil {
@@ -186,6 +211,23 @@ func (c *Config) validate() error {
 	}
 	if c.ShutdownTimeout <= 0 {
 		return errors.New("SHUTDOWN_TIMEOUT must be positive")
+	}
+	if c.StorageDriver != "local" && c.StorageDriver != "minio" {
+		return errors.New("STORAGE_DRIVER must be 'local' or 'minio'")
+	}
+	if c.StorageDriver == "local" && strings.TrimSpace(c.StorageLocalDir) == "" {
+		return errors.New("STORAGE_LOCAL_DIR cannot be empty when STORAGE_DRIVER=local")
+	}
+	if c.StorageDriver == "minio" {
+		if strings.TrimSpace(c.MinIOEndpoint) == "" ||
+			strings.TrimSpace(c.MinIOAccessKey) == "" ||
+			strings.TrimSpace(c.MinIOSecretKey) == "" ||
+			strings.TrimSpace(c.MinIOBucket) == "" {
+			return errors.New("MINIO_ENDPOINT, MINIO_ACCESS_KEY, MINIO_SECRET_KEY, and MINIO_BUCKET are required when STORAGE_DRIVER=minio")
+		}
+	}
+	if c.AttachmentMaxBytes <= 0 {
+		return errors.New("ATTACHMENT_MAX_BYTES must be positive")
 	}
 	return nil
 }
@@ -254,6 +296,30 @@ func getEnvInt(key string, fallback int) (int, error) {
 	parsed, err := strconv.Atoi(strings.TrimSpace(v))
 	if err != nil {
 		return 0, fmt.Errorf("invalid %s: %w", key, err)
+	}
+	return parsed, nil
+}
+
+func getEnvInt64(key string, fallback int64) (int64, error) {
+	v, ok := os.LookupEnv(key)
+	if !ok || strings.TrimSpace(v) == "" {
+		return fallback, nil
+	}
+	parsed, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("invalid %s: %w", key, err)
+	}
+	return parsed, nil
+}
+
+func getEnvBool(key string, fallback bool) (bool, error) {
+	v, ok := os.LookupEnv(key)
+	if !ok || strings.TrimSpace(v) == "" {
+		return fallback, nil
+	}
+	parsed, err := strconv.ParseBool(strings.TrimSpace(v))
+	if err != nil {
+		return false, fmt.Errorf("invalid %s: %w", key, err)
 	}
 	return parsed, nil
 }

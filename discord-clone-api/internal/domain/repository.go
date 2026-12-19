@@ -12,6 +12,7 @@ type UserRepository interface {
 	Create(ctx context.Context, user *User) error
 	GetByID(ctx context.Context, id uuid.UUID) (*User, error)
 	GetByLogin(ctx context.Context, login string) (*User, error)
+	SearchByUsername(ctx context.Context, query string, excludeUserID uuid.UUID, limit int) ([]User, error)
 	Update(ctx context.Context, id uuid.UUID, params UpdateUserParams) (*User, error)
 }
 
@@ -55,6 +56,8 @@ type GuildRepository interface {
 	Delete(ctx context.Context, guildID uuid.UUID) error
 	GetMember(ctx context.Context, guildID, userID uuid.UUID) (*GuildMember, error)
 	ListMembers(ctx context.Context, guildID uuid.UUID) ([]GuildMember, error)
+	UpdateMemberRole(ctx context.Context, guildID, userID uuid.UUID, role Role) (*GuildMember, error)
+	TransferOwnership(ctx context.Context, guildID, currentOwnerID, targetUserID uuid.UUID) (*GuildMember, error)
 	RemoveMember(ctx context.Context, guildID, userID uuid.UUID) error
 }
 
@@ -96,17 +99,29 @@ type TypingLimiter interface {
 	AllowTyping(ctx context.Context, channelID, userID uuid.UUID, ttl time.Duration) (bool, error)
 }
 
-// MessageRepository defines persistence operations for channel messages.
+// MessageRepository defines persistence operations for channel messages, reactions, and search.
 type MessageRepository interface {
 	Create(ctx context.Context, msg *Message) (*Message, error)
 	ListByChannel(ctx context.Context, channelID uuid.UUID, before *uuid.UUID, limit int) ([]Message, error)
+	SearchByGuild(ctx context.Context, params SearchMessagesParams) ([]MessageSearchResult, error)
 	GetByID(ctx context.Context, messageID uuid.UUID) (*Message, error)
 	UpdateContent(ctx context.Context, messageID uuid.UUID, content string) (*Message, error)
 	SoftDelete(ctx context.Context, messageID uuid.UUID) error
+	AddReaction(ctx context.Context, messageID, userID uuid.UUID, emoji string) (bool, error)
+	RemoveReaction(ctx context.Context, messageID, userID uuid.UUID, emoji string) (bool, error)
+	ListReactionsByMessages(ctx context.Context, messageIDs []uuid.UUID, viewerUserID uuid.UUID) (map[uuid.UUID][]MessageReactionSummary, error)
 }
 
 // TicketStore manages short-lived single-use WebSocket upgrade tickets (ADR-004).
 type TicketStore interface {
 	SaveTicket(ctx context.Context, ticket string, userID uuid.UUID, ttl time.Duration) error
 	ConsumeTicket(ctx context.Context, ticket string) (uuid.UUID, error)
+}
+
+// DMRepository defines persistence operations for 1-1 direct message channels and participants.
+type DMRepository interface {
+	FindOrCreateDM(ctx context.Context, userA, userB uuid.UUID) (*DMChannel, bool, error)
+	ListByUser(ctx context.Context, userID uuid.UUID) ([]DMChannel, error)
+	IsParticipant(ctx context.Context, channelID, userID uuid.UUID) (bool, error)
+	ListParticipantIDs(ctx context.Context, channelID uuid.UUID) ([]uuid.UUID, error)
 }

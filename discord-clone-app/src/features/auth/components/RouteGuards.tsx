@@ -4,12 +4,12 @@ import { useAuthStore } from '../store/authStore'
 
 function AuthHydrationScreen() {
   return (
-    <div className="auth-loading-shell" role="status" aria-live="polite">
+    <main className="auth-loading-shell" role="status" aria-live="polite">
       <div className="auth-loading-card">
         <div className="auth-spinner" aria-hidden="true" />
         <p className="auth-loading-text">Đang khôi phục phiên đăng nhập...</p>
       </div>
-    </div>
+    </main>
   )
 }
 

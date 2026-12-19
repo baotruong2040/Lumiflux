@@ -1,57 +1,263 @@
 :root,
-[data-theme='discord-night'] {
+[data-theme='discord-night'],
+[data-theme='lumiflux-dark'] {
   color-scheme: dark;
 
-  /* Background surfaces */
-  --bg-primary: #313338;
-  --bg-secondary: #2b2d31;
-  --bg-secondary-alt: #232428;
-  --bg-tertiary: #1e1f22;
-  --bg-floating: #111214;
-  --bg-modifier-hover: rgba(78, 80, 88, 0.32);
-  --bg-modifier-active: rgba(78, 80, 88, 0.48);
+  /* Background surfaces (warm obsidian stepping) */
+  --bg-primary: #1e2024;
+  --bg-secondary: #17191d;
+  --bg-secondary-alt: #131519;
+  --bg-tertiary: #0f1114;
+  --bg-floating: #121418;
+  --bg-modifier-hover: rgba(244, 241, 234, 0.06);
+  --bg-modifier-active: rgba(244, 241, 234, 0.11);
 
   /* Inputs & interactive surfaces */
-  --input-bg: #1e1f22;
-  --input-border: rgba(255, 255, 255, 0.08);
-  --input-border-focus: #5865f2;
+  --input-bg: #131519;
+  --input-border: #6d7078;
+  --input-border-focus: #f0a957;
 
-  /* Typography colors (WCAG AA >= 4.5:1 on --bg-primary / --bg-secondary) */
-  --text-primary: #f2f3f5;
-  --text-secondary: #c4c9ce;
-  --text-muted: #a3a8b0;
-  --text-link: #79b8ff;
+  /* Typography colors (WCAG AA >= 4.5:1 across primary/secondary/tertiary) */
+  --text-primary: #f4f1ea;
+  --text-secondary: #cbc7be;
+  --text-muted: #9f9b92;
+  --text-link: #f0a957;
 
-  /* Brand & semantic colors */
-  --brand-primary: #5865f2;
-  --brand-hover: #4752c4;
-  --brand-active: #3c45a5;
+  /* Brand & semantic colors (deliberate copper-amber accent) */
+  --brand-primary: #bd4f12;
+  --brand-hover: #a3430e;
+  --brand-active: #8c390b;
   --brand-text: #ffffff;
+  --accent-beam: #f0a957;
+  --focus-color: #f0a957;
 
-  --status-success: #23a559;
-  --status-success-btn: #187941;
-  --status-success-btn-hover: #146636;
-  --status-success-bg: rgba(35, 165, 89, 0.16);
-  --status-warning: #f5c451;
-  --status-danger: #da373c;
-  --status-danger-hover: #a12828;
-  --status-danger-text: #ff8c90;
-  --status-danger-bg: rgba(218, 55, 60, 0.14);
-  --status-danger-border: rgba(218, 55, 60, 0.45);
+  --status-success: #2fb36d;
+  --status-success-btn: #167542;
+  --status-success-btn-hover: #115e35;
+  --status-success-bg: rgba(47, 179, 109, 0.16);
+  --status-warning: #f2bd4e;
+  --status-warning-banner-bg: #9a440c;
+  --status-warning-banner-text: #fff8eb;
+  --status-danger: #c53035;
+  --status-danger-hover: #a12529;
+  --status-danger-text: #ff9498;
+  --status-danger-bg: #311d20;
+  --status-danger-border: #c53035;
+
+  /* Role tags (verified >= 4.5:1) */
+  --role-owner-bg: #2c2518;
+  --role-owner-text: #f2bd4e;
+  --role-admin-bg: #2d2016;
+  --role-admin-text: #f0a957;
+  --role-member-bg: #25282e;
+  --role-member-text: #cbc7be;
 
   /* Borders, radii, shadows */
-  --border-subtle: rgba(255, 255, 255, 0.07);
-  --border-strong: rgba(255, 255, 255, 0.14);
-  --radius-sm: 4px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
+  --border-subtle: rgba(244, 241, 234, 0.08);
+  --border-strong: rgba(244, 241, 234, 0.18);
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
   --radius-full: 9999px;
-  --shadow-elevation-high: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --shadow-elevation-high: 0 12px 32px rgba(0, 0, 0, 0.5);
+  --backdrop-scrim: rgba(10, 12, 16, 0.72);
 
   /* Typography */
-  --font-sans: 'gg sans', 'Noto Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Noto Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
   --font-mono: ui-monospace, 'Cascadia Code', Consolas, monospace;
 
-  /* Focus ring */
-  --focus-ring: 0 0 0 3px rgba(88, 101, 242, 0.45);
+  /* Scrollbar */
+  --scrollbar-thumb: rgba(244, 241, 234, 0.18);
+  --scrollbar-thumb-hover: rgba(244, 241, 234, 0.3);
 }
+
+[data-theme='lumiflux-light'] {
+  color-scheme: light;
+
+  /* Background surfaces (warm alabaster stepping) */
+  --bg-primary: #faf8f4;
+  --bg-secondary: #f0ede6;
+  --bg-secondary-alt: #e7e3da;
+  --bg-tertiary: #ded9ce;
+  --bg-floating: #ffffff;
+  --bg-modifier-hover: rgba(25, 27, 31, 0.06);
+  --bg-modifier-active: rgba(25, 27, 31, 0.11);
+
+  /* Inputs & interactive surfaces */
+  --input-bg: #ffffff;
+  --input-border: #76736b;
+  --input-border-focus: #b3490e;
+
+  /* Typography colors (WCAG AA >= 4.5:1 across primary/secondary/tertiary) */
+  --text-primary: #191b1f;
+  --text-secondary: #43464d;
+  --text-muted: #5c5f66;
+  --text-link: #9e3f0b;
+
+  /* Brand & semantic colors */
+  --brand-primary: #b3490e;
+  --brand-hover: #963c0a;
+  --brand-active: #7d3108;
+  --brand-text: #ffffff;
+  --accent-beam: #b3490e;
+  --focus-color: #b3490e;
+
+  --status-success: #157347;
+  --status-success-btn: #146c43;
+  --status-success-btn-hover: #0f5635;
+  --status-success-bg: rgba(21, 115, 71, 0.12);
+  --status-warning: #8a5300;
+  --status-warning-banner-bg: #8f3d0a;
+  --status-warning-banner-text: #fff8eb;
+  --status-danger: #b82429;
+  --status-danger-hover: #941c20;
+  --status-danger-text: #9e1b20;
+  --status-danger-bg: #fae8e8;
+  --status-danger-border: #b82429;
+
+  /* Role tags (verified >= 4.5:1) */
+  --role-owner-bg: #f5ead4;
+  --role-owner-text: #7a4800;
+  --role-admin-bg: #f7e6dc;
+  --role-admin-text: #963c0a;
+  --role-member-bg: #e4e0d8;
+  --role-member-text: #43464d;
+
+  /* Borders, shadows */
+  --border-subtle: rgba(25, 27, 31, 0.1);
+  --border-strong: rgba(25, 27, 31, 0.22);
+  --shadow-elevation-high: 0 12px 32px rgba(25, 27, 31, 0.16);
+  --backdrop-scrim: rgba(25, 27, 31, 0.45);
+
+  /* Scrollbar */
+  --scrollbar-thumb: rgba(25, 27, 31, 0.2);
+  --scrollbar-thumb-hover: rgba(25, 27, 31, 0.34);
+}
+
+[data-theme='steam-blue'] {
+  color-scheme: dark;
+
+  /* Background surfaces (deep slate-navy stepping) */
+  --bg-primary: #141b24;
+  --bg-secondary: #10161e;
+  --bg-secondary-alt: #0c1118;
+  --bg-tertiary: #090d13;
+  --bg-floating: #0e141c;
+  --bg-modifier-hover: rgba(237, 242, 247, 0.06);
+  --bg-modifier-active: rgba(237, 242, 247, 0.12);
+
+  /* Inputs & interactive surfaces */
+  --input-bg: #0e141c;
+  --input-border: #68788d;
+  --input-border-focus: #68b5ff;
+
+  /* Typography colors (WCAG AA >= 4.5:1) */
+  --text-primary: #edf2f7;
+  --text-secondary: #c4d0de;
+  --text-muted: #93a4b8;
+  --text-link: #68b5ff;
+
+  /* Brand & semantic colors */
+  --brand-primary: #1b5ec9;
+  --brand-hover: #164ea8;
+  --brand-active: #12408c;
+  --brand-text: #ffffff;
+  --accent-beam: #68b5ff;
+  --focus-color: #68b5ff;
+
+  --status-success: #30c47a;
+  --status-success-btn: #167542;
+  --status-success-btn-hover: #115e35;
+  --status-success-bg: rgba(48, 196, 122, 0.16);
+  --status-warning: #f2bd4e;
+  --status-warning-banner-bg: #8f450b;
+  --status-warning-banner-text: #fff8eb;
+  --status-danger: #c53035;
+  --status-danger-hover: #a12529;
+  --status-danger-text: #ff9498;
+  --status-danger-bg: #311d20;
+  --status-danger-border: #c53035;
+
+  /* Role tags (verified >= 4.5:1) */
+  --role-owner-bg: #2b2316;
+  --role-owner-text: #f2bd4e;
+  --role-admin-bg: #152538;
+  --role-admin-text: #7bc0ff;
+  --role-member-bg: #1d2633;
+  --role-member-text: #c4d0de;
+
+  /* Borders, radii, shadows */
+  --border-subtle: rgba(237, 242, 247, 0.09);
+  --border-strong: rgba(237, 242, 247, 0.2);
+  --shadow-elevation-high: 0 12px 32px rgba(4, 8, 14, 0.58);
+  --backdrop-scrim: rgba(7, 11, 17, 0.74);
+
+  /* Scrollbar */
+  --scrollbar-thumb: rgba(237, 242, 247, 0.18);
+  --scrollbar-thumb-hover: rgba(237, 242, 247, 0.32);
+}
+
+[data-theme='neon-arcade'] {
+  color-scheme: dark;
+
+  /* Background surfaces (deep arcade charcoal-indigo, calm matte readability) */
+  --bg-primary: #14141d;
+  --bg-secondary: #0f0f17;
+  --bg-secondary-alt: #0b0b12;
+  --bg-tertiary: #08080e;
+  --bg-floating: #11111a;
+  --bg-modifier-hover: rgba(243, 241, 255, 0.07);
+  --bg-modifier-active: rgba(243, 241, 255, 0.13);
+
+  /* Inputs & interactive surfaces */
+  --input-bg: #0e0e16;
+  --input-border: #6f6a87;
+  --input-border-focus: #56e3d7;
+
+  /* Typography colors (WCAG AA >= 4.5:1) */
+  --text-primary: #f3f1ff;
+  --text-secondary: #cbc6e4;
+  --text-muted: #9b95ba;
+  --text-link: #56e3d7;
+
+  /* Brand & semantic colors */
+  --brand-primary: #a92379;
+  --brand-hover: #8e1d66;
+  --brand-active: #741753;
+  --brand-text: #ffffff;
+  --accent-beam: #ff6ec7;
+  --focus-color: #56e3d7;
+
+  --status-success: #3dd99f;
+  --status-success-btn: #15734a;
+  --status-success-btn-hover: #105c3b;
+  --status-success-bg: rgba(61, 217, 159, 0.16);
+  --status-warning: #f7c956;
+  --status-warning-banner-bg: #8c4212;
+  --status-warning-banner-text: #fff8eb;
+  --status-danger: #c42d46;
+  --status-danger-hover: #9e2236;
+  --status-danger-text: #ff99ab;
+  --status-danger-bg: #30161e;
+  --status-danger-border: #c42d46;
+
+  /* Role tags (verified >= 4.5:1) */
+  --role-owner-bg: #292214;
+  --role-owner-text: #f7c956;
+  --role-admin-bg: #2b1627;
+  --role-admin-text: #ff87d1;
+  --role-member-bg: #1c1b29;
+  --role-member-text: #cbc6e4;
+
+  /* Borders, radii, shadows */
+  --border-subtle: rgba(243, 241, 255, 0.09);
+  --border-strong: rgba(243, 241, 255, 0.2);
+  --shadow-elevation-high: 0 12px 32px rgba(4, 3, 10, 0.62);
+  --backdrop-scrim: rgba(7, 6, 14, 0.76);
+
+  /* Scrollbar */
+  --scrollbar-thumb: rgba(243, 241, 255, 0.18);
+  --scrollbar-thumb-hover: rgba(243, 241, 255, 0.32);
+}
+

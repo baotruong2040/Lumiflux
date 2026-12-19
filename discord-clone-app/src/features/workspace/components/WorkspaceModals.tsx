@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Channel, Guild, Invite } from '../../../core/api'
 import {
@@ -9,7 +9,7 @@ import {
   formatWorkspaceError,
   joinGuildSchema,
 } from '../utils/workspaceHelpers'
-import { CheckIcon, CopyIcon } from './Icons'
+import { AlertCircleIcon, CheckIcon, CopyIcon } from './Icons'
 import { Modal } from './Modal'
 
 export interface CreateServerModalProps {
@@ -24,6 +24,9 @@ function CreateServerForm({
   onClose,
   onSubmit,
 }: Omit<CreateServerModalProps, 'open'>) {
+  const nameId = useId()
+  const iconId = useId()
+  const errorId = useId()
   const [name, setName] = useState('')
   const [iconUrl, setIconUrl] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -52,34 +55,42 @@ function CreateServerForm({
   return (
     <form className="ws-form" onSubmit={handleSubmit} noValidate>
       {error && (
-        <div className="ws-alert ws-alert-danger" role="alert">
-          {error}
+        <div id={errorId} className="ws-alert ws-alert-danger" role="alert">
+          <AlertCircleIcon />
+          <span>{error}</span>
         </div>
       )}
 
-      <label className="ws-field">
-        <span className="ws-label">Tên server</span>
+      <div className="ws-field">
+        <label className="ws-label" htmlFor={nameId}>
+          Tên server
+        </label>
         <input
+          id={nameId}
           type="text"
-          className="ws-input"
-          placeholder="Ví dụ: Lumiflux Engineering"
+          className={`ws-input${error ? ' ws-input-invalid' : ''}`}
+          placeholder="Tên server, ví dụ: Nhóm kỹ thuật"
           value={name}
           onChange={(e) => setName(e.target.value)}
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? errorId : undefined}
           maxLength={100}
-          autoFocus
         />
-      </label>
+      </div>
 
-      <label className="ws-field">
-        <span className="ws-label">Icon URL (tùy chọn)</span>
+      <div className="ws-field">
+        <label className="ws-label" htmlFor={iconId}>
+          Icon URL (tùy chọn)
+        </label>
         <input
+          id={iconId}
           type="url"
           className="ws-input"
           placeholder="https://example.com/icon.png"
           value={iconUrl}
           onChange={(e) => setIconUrl(e.target.value)}
         />
-      </label>
+      </div>
 
       <div className="ws-modal-footer">
         <button type="button" className="ws-btn ws-btn-ghost" onClick={onClose} disabled={isPending}>
@@ -125,6 +136,9 @@ function EditServerForm({
   onClose: () => void
   onSubmit: (guildId: string, payload: { name: string; iconUrl: string | null }) => Promise<void>
 }) {
+  const nameId = useId()
+  const iconId = useId()
+  const errorId = useId()
   const [name, setName] = useState(guild.name)
   const [iconUrl, setIconUrl] = useState(guild.iconUrl ?? '')
   const [error, setError] = useState<string | null>(null)
@@ -153,33 +167,41 @@ function EditServerForm({
   return (
     <form className="ws-form" onSubmit={handleSubmit} noValidate>
       {error && (
-        <div className="ws-alert ws-alert-danger" role="alert">
-          {error}
+        <div id={errorId} className="ws-alert ws-alert-danger" role="alert">
+          <AlertCircleIcon />
+          <span>{error}</span>
         </div>
       )}
 
-      <label className="ws-field">
-        <span className="ws-label">Tên server</span>
+      <div className="ws-field">
+        <label className="ws-label" htmlFor={nameId}>
+          Tên server
+        </label>
         <input
+          id={nameId}
           type="text"
-          className="ws-input"
+          className={`ws-input${error ? ' ws-input-invalid' : ''}`}
           value={name}
           onChange={(e) => setName(e.target.value)}
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? errorId : undefined}
           maxLength={100}
-          autoFocus
         />
-      </label>
+      </div>
 
-      <label className="ws-field">
-        <span className="ws-label">Icon URL (để trống để xóa icon)</span>
+      <div className="ws-field">
+        <label className="ws-label" htmlFor={iconId}>
+          Icon URL (để trống để xóa icon)
+        </label>
         <input
+          id={iconId}
           type="url"
           className="ws-input"
           placeholder="https://example.com/icon.png"
           value={iconUrl}
           onChange={(e) => setIconUrl(e.target.value)}
         />
-      </label>
+      </div>
 
       <div className="ws-modal-footer">
         <button type="button" className="ws-btn ws-btn-ghost" onClick={onClose} disabled={isPending}>
@@ -221,6 +243,8 @@ function JoinServerForm({
   onClose,
   onSubmit,
 }: Omit<JoinServerModalProps, 'open'>) {
+  const codeId = useId()
+  const errorId = useId()
   const [rawCode, setRawCode] = useState('')
   const [error, setError] = useState<string | null>(null)
 
@@ -246,22 +270,27 @@ function JoinServerForm({
   return (
     <form className="ws-form" onSubmit={handleSubmit} noValidate>
       {error && (
-        <div className="ws-alert ws-alert-danger" role="alert">
-          {error}
+        <div id={errorId} className="ws-alert ws-alert-danger" role="alert">
+          <AlertCircleIcon />
+          <span>{error}</span>
         </div>
       )}
 
-      <label className="ws-field">
-        <span className="ws-label">Mã mời</span>
+      <div className="ws-field">
+        <label className="ws-label" htmlFor={codeId}>
+          Mã mời
+        </label>
         <input
+          id={codeId}
           type="text"
-          className="ws-input ws-input-mono"
-          placeholder="Ví dụ: aB3k9ZpQ"
+          className={`ws-input ws-input-mono${error ? ' ws-input-invalid' : ''}`}
+          placeholder="Dán mã mời hoặc đường dẫn mời"
           value={rawCode}
           onChange={(e) => setRawCode(e.target.value)}
-          autoFocus
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? errorId : undefined}
         />
-      </label>
+      </div>
 
       <div className="ws-modal-footer">
         <button type="button" className="ws-btn ws-btn-ghost" onClick={onClose} disabled={isPending}>
@@ -305,6 +334,10 @@ function CreateInviteForm({
   isPending: boolean
   onGenerate: (guildId: string, payload: { maxUses: number | null; expiresInHours: number | null }) => Promise<Invite>
 }) {
+  const expiresId = useId()
+  const maxUsesId = useId()
+  const resultCodeId = useId()
+  const errorId = useId()
   const [maxUsesStr, setMaxUsesStr] = useState('')
   const [expiresHoursStr, setExpiresHoursStr] = useState('168')
   const [invite, setInvite] = useState<Invite | null>(null)
@@ -350,15 +383,19 @@ function CreateInviteForm({
   return (
     <form className="ws-form" onSubmit={handleGenerate} noValidate>
       {error && (
-        <div className="ws-alert ws-alert-danger" role="alert">
-          {error}
+        <div id={errorId} className="ws-alert ws-alert-danger" role="alert">
+          <AlertCircleIcon />
+          <span>{error}</span>
         </div>
       )}
 
       <div className="ws-invite-options">
-        <label className="ws-field">
-          <span className="ws-label">Hạn sử dụng</span>
+        <div className="ws-field">
+          <label className="ws-label" htmlFor={expiresId}>
+            Hạn sử dụng
+          </label>
           <select
+            id={expiresId}
             className="ws-input"
             value={expiresHoursStr}
             onChange={(e) => setExpiresHoursStr(e.target.value)}
@@ -368,19 +405,24 @@ function CreateInviteForm({
             <option value="168">7 ngày (mặc định)</option>
             <option value="never">Không giới hạn</option>
           </select>
-        </label>
+        </div>
 
-        <label className="ws-field">
-          <span className="ws-label">Số lượt tối đa</span>
+        <div className="ws-field">
+          <label className="ws-label" htmlFor={maxUsesId}>
+            Số lượt tối đa
+          </label>
           <input
+            id={maxUsesId}
             type="number"
             min={1}
-            className="ws-input"
+            className={`ws-input${error ? ' ws-input-invalid' : ''}`}
             placeholder="Không giới hạn"
             value={maxUsesStr}
             onChange={(e) => setMaxUsesStr(e.target.value)}
+            aria-invalid={Boolean(error)}
+            aria-describedby={error ? errorId : undefined}
           />
-        </label>
+        </div>
       </div>
 
       <button type="submit" className="ws-btn ws-btn-primary ws-btn-block" disabled={isPending}>
@@ -389,14 +431,16 @@ function CreateInviteForm({
 
       {invite && (
         <div className="ws-invite-result">
-          <span className="ws-label">Mã mời đã sẵn sàng</span>
+          <label className="ws-label" htmlFor={resultCodeId}>
+            Mã mời đã sẵn sàng
+          </label>
           <div className="ws-invite-copy-row">
             <input
+              id={resultCodeId}
               type="text"
               readOnly
               className="ws-input ws-input-mono"
               value={invite.code}
-              aria-label="Mã mời server"
               onFocus={(e) => e.currentTarget.select()}
             />
             <button type="button" className="ws-btn ws-btn-success ws-btn-icon-text" onClick={handleCopy}>
@@ -448,6 +492,9 @@ function ChannelFormInner({
   onClose,
   onSubmit,
 }: Omit<ChannelFormModalProps, 'open'>) {
+  const nameId = useId()
+  const topicId = useId()
+  const errorId = useId()
   const [name, setName] = useState(mode === 'edit' && channel ? channel.name : '')
   const [topic, setTopic] = useState(mode === 'edit' && channel ? (channel.topic ?? '') : '')
   const [error, setError] = useState<string | null>(null)
@@ -476,35 +523,43 @@ function ChannelFormInner({
   return (
     <form className="ws-form" onSubmit={handleSubmit} noValidate>
       {error && (
-        <div className="ws-alert ws-alert-danger" role="alert">
-          {error}
+        <div id={errorId} className="ws-alert ws-alert-danger" role="alert">
+          <AlertCircleIcon />
+          <span>{error}</span>
         </div>
       )}
 
-      <label className="ws-field">
-        <span className="ws-label">Tên kênh</span>
+      <div className="ws-field">
+        <label className="ws-label" htmlFor={nameId}>
+          Tên kênh
+        </label>
         <input
+          id={nameId}
           type="text"
-          className="ws-input"
-          placeholder="Ví dụ: backend-api"
+          className={`ws-input${error ? ' ws-input-invalid' : ''}`}
+          placeholder="ten-kenh"
           value={name}
           onChange={(e) => setName(e.target.value)}
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? errorId : undefined}
           maxLength={100}
-          autoFocus
         />
-      </label>
+      </div>
 
-      <label className="ws-field">
-        <span className="ws-label">Chủ đề / mô tả (tùy chọn)</span>
+      <div className="ws-field">
+        <label className="ws-label" htmlFor={topicId}>
+          Chủ đề / mô tả (tùy chọn)
+        </label>
         <textarea
+          id={topicId}
           className="ws-input ws-textarea"
           rows={3}
-          placeholder="Kênh thảo luận kiến trúc API và database..."
+          placeholder="Mô tả ngắn nội dung trao đổi trong kênh"
           value={topic}
           onChange={(e) => setTopic(e.target.value)}
           maxLength={255}
         />
-      </label>
+      </div>
 
       <div className="ws-modal-footer">
         <button type="button" className="ws-btn ws-btn-ghost" onClick={onClose} disabled={isPending}>
@@ -577,7 +632,8 @@ function ConfirmActionInner({
     <div className="ws-form">
       {error && (
         <div className="ws-alert ws-alert-danger" role="alert">
-          {error}
+          <AlertCircleIcon />
+          <span>{error}</span>
         </div>
       )}
       <p className="ws-confirm-text">{description}</p>

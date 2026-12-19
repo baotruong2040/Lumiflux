@@ -18,6 +18,8 @@ const (
 type RealtimeService struct {
 	guilds      domain.GuildRepository
 	channels    domain.ChannelRepository
+	dms         domain.DMRepository
+	users       domain.UserRepository
 	presence    domain.PresenceStore
 	typing      domain.TypingLimiter
 	presencePub domain.PresenceEventPublisher
@@ -61,6 +63,13 @@ func NewRealtimeService(
 		typingTTL:   typingTTL,
 		now:         func() time.Time { return time.Now().UTC() },
 	}
+}
+
+// WithDM enables typing indicator support on 1-1 DM channels.
+func (s *RealtimeService) WithDM(dms domain.DMRepository, users domain.UserRepository) *RealtimeService {
+	s.dms = dms
+	s.users = users
+	return s
 }
 
 // HandleUserOnline marks userID online in Redis and broadcasts PRESENCE_UPDATE=online to guildIDs.
@@ -109,7 +118,50 @@ func (s *RealtimeService) HandleTypingStart(ctx context.Context, userID, channel
 	if err != nil {
 		return err
 	}
-	_, member, err := loadGuildAndMember(ctx, s.guilds, userID, ch.GuildID)
+
+	if ch.Type == domain.ChannelTypeDM {
+		if s.dms == nil {
+			return domain.NewError(domain.ErrForbidden, "FORBIDDEN", "direct messages are not enabled")
+		}
+		ok, pErr := s.dms.IsParticipant(ctx, channelID, userID)
+		if pErr != nil {
+			return pErr
+		}
+		if !ok {
+			return domain.NewError(domain.ErrForbidden, "FORBIDDEN", "you are not a participant of this conversation")
+		}
+		if s.typing != nil {
+			allowed, tErr := s.typing.AllowTyping(ctx, channelID, userID, s.typingTTL)
+			if tErr != nil {
+				logger.FromContext(ctx).Warn("typing limiter error, skipping typing broadcast", "channel_id", channelID, "user_id", userID, "err", tErr)
+				return nil
+			}
+			if !allowed {
+				return nil
+			}
+		}
+		recipients, rErr := s.dms.ListParticipantIDs(ctx, channelID)
+		if rErr != nil {
+			return rErr
+		}
+		username := "member"
+		if s.users != nil {
+			if u, uErr := s.users.GetByID(ctx, userID); uErr == nil {
+				username = u.Username
+				if username == "" {
+					username = u.DisplayName
+				}
+			}
+		}
+		s.typingPub.PublishDMUserTyping(ctx, recipients, channelID, userID, username, s.now().UnixMilli())
+		return nil
+	}
+
+	if ch.GuildID == nil {
+		return domain.NewError(domain.ErrNotFound, "CHANNEL_NOT_FOUND", "channel not found")
+	}
+
+	_, member, err := loadGuildAndMember(ctx, s.guilds, userID, *ch.GuildID)
 	if err != nil {
 		return err
 	}
@@ -129,6 +181,6 @@ func (s *RealtimeService) HandleTypingStart(ctx context.Context, userID, channel
 	if username == "" {
 		username = member.User.DisplayName
 	}
-	s.typingPub.PublishUserTyping(ctx, ch.GuildID, channelID, userID, username, s.now().UnixMilli())
+	s.typingPub.PublishUserTyping(ctx, *ch.GuildID, channelID, userID, username, s.now().UnixMilli())
 	return nil
 }

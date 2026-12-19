@@ -26,6 +26,15 @@ func (r Role) CanManageChannels() bool {
 	return r == RoleOwner || r == RoleAdmin
 }
 
+const (
+	// ChannelTypeText is a standard guild text channel.
+	ChannelTypeText int16 = 0
+	// ChannelTypeVoice is reserved for future voice channels.
+	ChannelTypeVoice int16 = 1
+	// ChannelTypeDM represents a 1-1 direct message channel with guild_id = NULL.
+	ChannelTypeDM int16 = 2
+)
+
 // Guild represents a Discord-style server.
 type Guild struct {
 	ID        uuid.UUID
@@ -42,15 +51,22 @@ type UpdateGuildParams struct {
 	IconURLSet bool
 }
 
-// Channel represents a communication channel inside a guild.
+// Channel represents a communication channel inside a guild or a 1-1 DM thread.
 type Channel struct {
 	ID        uuid.UUID
-	GuildID   uuid.UUID
+	GuildID   *uuid.UUID
 	Name      string
 	Type      int16
 	Topic     *string
 	Position  int
 	CreatedAt time.Time
+}
+
+// DMChannel pairs a DM channel with the recipient peer profile and latest activity timestamp.
+type DMChannel struct {
+	Channel       Channel
+	Peer          User
+	LastMessageAt *time.Time
 }
 
 // UpdateChannelParams specifies mutable fields for a partial channel update.

@@ -109,7 +109,7 @@ Các quyết định kiến trúc cốt lõi được ghi chi tiết tại [docs
 Lumiflux/
 ├── .github/workflows/ci.yml        # CI: go vet, go test -race, oxlint, npm test, vite build
 ├── api/openapi.yaml                # Đặc tả REST API v1 + điểm nâng cấp WebSocket
-├── docs/                           # Kiến trúc, 14 ADR, tài liệu API, QA & kịch bản kiểm thử
+├── docs/                           # Kiến trúc, ADR, tài liệu API, kiểm thử & backlog
 ├── discord-clone-api/              # Go Backend (Clean Architecture)
 │   ├── cmd/
 │   │   ├── api/main.go             # Composition root & graceful shutdown
@@ -173,7 +173,7 @@ VITE_API_URL=http://localhost:8080
 VITE_WS_URL=ws://localhost:8080
 ```
 
-> `config.Load()` tự động nạp `discord-clone-api/.env` hoặc `discord-clone-api/deployments/.env` nếu tồn tại (không ghi đè biến môi trường đang có trong shell). Xem đầy đủ danh sách biến (`JWT_SECRET`, rate limit, WS TTL, CORS) tại [docs/api.md §9](docs/api.md#9-biến-môi-trường-cấu-hình-internalconfig).
+> `config.Load()` tự động nạp `discord-clone-api/.env` hoặc `discord-clone-api/deployments/.env` nếu tồn tại (không ghi đè biến môi trường đang có trong shell). Xem đầy đủ danh sách biến (`JWT_SECRET`, rate limit, WS TTL, CORS) tại [docs/api.md §10](docs/api.md#10-biến-môi-trường-cấu-hình-internalconfig).
 
 ### 2) Khởi động PostgreSQL & Redis và chạy Migration
 
@@ -273,18 +273,17 @@ GitHub Actions CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) tự 
 | **Broadcast (`cmd/loadtest`, 20 tin)** | 500 client | `p50 = 15.66 ms`, `p95 = 24.24 ms`, `p99 = 30.69 ms` | Nhận đủ `10.000/10.000` frame |
 | **`BenchmarkFanout` (Actor Hub)** | 1.000 / 10.000 client | `124.688 ns/op` (`6 B/op`) / `1.867.519 ns/op` (`2 B/op`) | `0 allocs/op`, goroutine về mức nền |
 
-Chi tiết ma trận ca kiểm thử và kịch bản đo xem tại [docs/testing.md](docs/testing.md) và [docs/system_test_scenarios.md](docs/system_test_scenarios.md).
+Chi tiết phạm vi kiểm thử, kịch bản hệ thống và số liệu đo xem tại [docs/testing.md](docs/testing.md).
 
 ---
 
 ## 7. Tài liệu Tham khảo
 
 - **Kiến trúc hệ thống & Thiết kế DB/WS:** [docs/architecture.md](docs/architecture.md)
-- **Nhật ký quyết định kiến trúc (ADR-001..014):** [docs/decisions.md](docs/decisions.md)
-- **Đặc tả yêu cầu & Tiêu chí nghiệm thu:** [docs/requirements.md](docs/requirements.md)
-- **Tài liệu REST API & WebSocket:** [docs/api.md](docs/api.md) và [api/openapi.yaml](api/openapi.yaml)
-- **Kế hoạch QA & Kịch bản kiểm thử hệ thống:** [docs/testing.md](docs/testing.md) và [docs/system_test_scenarios.md](docs/system_test_scenarios.md)
-- **Theo dõi tiến độ & Bằng chứng kiểm thử:** [docs/14_day_sprint_progress_tracker.md](docs/14_day_sprint_progress_tracker.md) và [docs/progress.md](docs/progress.md)
+- **Nhật ký quyết định kiến trúc (ADR):** [docs/decisions.md](docs/decisions.md)
+- **Tài liệu REST & WebSocket API:** [docs/api.md](docs/api.md) và [api/openapi.yaml](api/openapi.yaml)
+- **Kiểm thử & Số liệu độ trễ:** [docs/testing.md](docs/testing.md)
+- **Lỗi đã ghi nhận & Backlog phát triển:** [docs/backlog_and_issues.md](docs/backlog_and_issues.md)
 
 ---
 

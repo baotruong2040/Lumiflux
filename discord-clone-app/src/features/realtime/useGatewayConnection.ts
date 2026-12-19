@@ -4,6 +4,7 @@ import type { User } from '../../core/api'
 import { gatewayClient } from '../../core/gateway'
 import type { GatewayConnectionStatus } from '../../core/gateway'
 import { applyGatewayEventToCache, handleGatewayResync } from './realtimeHandlers'
+import { useDmStore } from '../dm/dmStore'
 import { useTypingStore } from './typingStore'
 
 function subscribeGatewayStatus(onStoreChange: () => void): () => void {
@@ -25,6 +26,7 @@ export function useGatewayConnection(user: User | null): GatewayConnectionStatus
     if (!userId) {
       gatewayClient.disconnect()
       useTypingStore.getState().clearAll()
+      useDmStore.getState().clearAll()
       return
     }
 
@@ -48,6 +50,7 @@ export function useGatewayConnection(user: User | null): GatewayConnectionStatus
       offResync()
       gatewayClient.disconnect()
       useTypingStore.getState().clearAll()
+      useDmStore.getState().clearAll()
     }
   }, [queryClient, userId])
 

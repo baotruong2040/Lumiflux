@@ -81,9 +81,9 @@ func (s *ChannelService) CreateChannel(ctx context.Context, userID, guildID uuid
 
 	ch := &domain.Channel{
 		ID:      channelID,
-		GuildID: guildID,
+		GuildID: &guildID,
 		Name:    name,
-		Type:    0,
+		Type:    domain.ChannelTypeText,
 		Topic:   topic,
 	}
 	if err := s.channels.Create(ctx, ch); err != nil {
@@ -99,8 +99,11 @@ func (s *ChannelService) UpdateChannel(ctx context.Context, userID, channelID uu
 	if err != nil {
 		return nil, err
 	}
+	if ch.GuildID == nil {
+		return nil, domain.NewError(domain.ErrNotFound, "CHANNEL_NOT_FOUND", "channel not found")
+	}
 
-	_, member, err := loadGuildAndMember(ctx, s.guilds, userID, ch.GuildID)
+	_, member, err := loadGuildAndMember(ctx, s.guilds, userID, *ch.GuildID)
 	if err != nil {
 		return nil, err
 	}
@@ -130,7 +133,9 @@ func (s *ChannelService) UpdateChannel(ctx context.Context, userID, channelID uu
 	if err != nil {
 		return nil, err
 	}
-	s.publisher.PublishChannelUpdate(ctx, updated.GuildID, *updated)
+	if updated.GuildID != nil {
+		s.publisher.PublishChannelUpdate(ctx, *updated.GuildID, *updated)
+	}
 	return updated, nil
 }
 
@@ -140,8 +145,11 @@ func (s *ChannelService) DeleteChannel(ctx context.Context, userID, channelID uu
 	if err != nil {
 		return err
 	}
+	if ch.GuildID == nil {
+		return domain.NewError(domain.ErrNotFound, "CHANNEL_NOT_FOUND", "channel not found")
+	}
 
-	_, member, err := loadGuildAndMember(ctx, s.guilds, userID, ch.GuildID)
+	_, member, err := loadGuildAndMember(ctx, s.guilds, userID, *ch.GuildID)
 	if err != nil {
 		return err
 	}
@@ -152,7 +160,7 @@ func (s *ChannelService) DeleteChannel(ctx context.Context, userID, channelID uu
 	if err := s.channels.Delete(ctx, channelID); err != nil {
 		return err
 	}
-	s.publisher.PublishChannelDelete(ctx, ch.GuildID, *ch)
+	s.publisher.PublishChannelDelete(ctx, *ch.GuildID, *ch)
 	return nil
 }
 

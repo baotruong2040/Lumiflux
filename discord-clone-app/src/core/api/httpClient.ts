@@ -28,12 +28,20 @@ export interface HttpClient {
   request<T>(path: string, options?: RequestOptions): Promise<T>
   get<T>(path: string, options?: Omit<RequestOptions, 'method' | 'body'>): Promise<T>
   post<T>(path: string, body?: unknown, options?: Omit<RequestOptions, 'method' | 'body'>): Promise<T>
+  put<T>(path: string, body?: unknown, options?: Omit<RequestOptions, 'method' | 'body'>): Promise<T>
   patch<T>(path: string, body?: unknown, options?: Omit<RequestOptions, 'method' | 'body'>): Promise<T>
   delete<T>(path: string, options?: Omit<RequestOptions, 'method' | 'body'>): Promise<T>
 }
 
-const DEFAULT_BASE_URL =
-  (import.meta.env?.VITE_API_URL as string | undefined) || 'http://127.0.0.1:8080'
+function resolveDefaultBaseUrl(): string {
+  const raw = (import.meta.env?.VITE_API_URL as string | undefined)?.trim()
+  if (raw === 'same-origin' || raw === '/') {
+    return ''
+  }
+  return raw || 'http://127.0.0.1:8080'
+}
+
+const DEFAULT_BASE_URL = resolveDefaultBaseUrl()
 
 function trimTrailingSlash(url: string): string {
   return url.endsWith('/') ? url.slice(0, -1) : url
@@ -109,8 +117,9 @@ export function createHttpClient(options: CreateHttpClientOptions): HttpClient {
     const headers: Record<string, string> = {
       ...opts.headers,
     }
+    const isFormData = typeof FormData !== 'undefined' && opts.body instanceof FormData
 
-    if (opts.body !== undefined) {
+    if (opts.body !== undefined && !isFormData && !headers['Content-Type'] && !headers['content-type']) {
       headers['Content-Type'] = 'application/json'
     }
 
@@ -125,7 +134,12 @@ export function createHttpClient(options: CreateHttpClientOptions): HttpClient {
     const res = await fetchFn(`${baseUrl}${normalizedPath}`, {
       method,
       headers,
-      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      body:
+        opts.body === undefined
+          ? undefined
+          : isFormData
+            ? (opts.body as BodyInit)
+            : JSON.stringify(opts.body),
       signal: opts.signal,
     })
 
@@ -175,6 +189,9 @@ export function createHttpClient(options: CreateHttpClientOptions): HttpClient {
     post(path, body, opts) {
       return executeRequest(path, { ...opts, method: 'POST', body }, false)
     },
+    put(path, body, opts) {
+      return executeRequest(path, { ...opts, method: 'PUT', body }, false)
+    },
     patch(path, body, opts) {
       return executeRequest(path, { ...opts, method: 'PATCH', body }, false)
     },
@@ -187,6 +204,15 @@ export function createHttpClient(options: CreateHttpClientOptions): HttpClient {
 export const httpClient = createHttpClient({
   baseUrl: DEFAULT_BASE_URL,
 })
+
+export function resolveApiUrl(path: string): string {
+  if (/^https?:\/\//i.test(path) || path.startsWith('blob:') || path.startsWith('data:')) {
+    return path
+  }
+  const base = trimTrailingSlash(DEFAULT_BASE_URL)
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`
+  return `${base}${normalizedPath}`
+}
 
 export function configureHttpClientAuth(hooks: HttpClientAuthHooks): void {
   httpClient.setAuthHooks(hooks)

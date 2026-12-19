@@ -17,15 +17,17 @@ type Dependencies struct {
 	Logger            *slog.Logger
 	TokenManager      domain.TokenManager
 	RateLimiter       domain.RateLimiter
-	HealthController  *controller.HealthController
-	AuthController    *controller.AuthController
-	UserController    *controller.UserController
-	GuildController   *controller.GuildController
-	InviteController  *controller.InviteController
-	ChannelController  *controller.ChannelController
-	MessageController  *controller.MessageController
-	WSTicketController *controller.WSTicketController
-	WSHandler          gin.HandlerFunc
+	HealthController   *controller.HealthController
+	AuthController     *controller.AuthController
+	UserController     *controller.UserController
+	DMController       *controller.DMController
+	GuildController    *controller.GuildController
+	InviteController     *controller.InviteController
+	ChannelController    *controller.ChannelController
+	MessageController    *controller.MessageController
+	AttachmentController *controller.AttachmentController
+	WSTicketController   *controller.WSTicketController
+	WSHandler            gin.HandlerFunc
 }
 
 // New constructs and configures the Gin engine with middlewares and v1 routes.
@@ -72,6 +74,17 @@ func New(deps Dependencies) *gin.Engine {
 	{
 		users.GET("/@me", deps.UserController.GetMe)
 		users.PATCH("/@me", deps.UserController.UpdateMe)
+		if deps.DMController != nil {
+			users.GET("/search", deps.DMController.SearchUsers)
+		}
+	}
+
+	if deps.DMController != nil {
+		dms := v1.Group("/dms", middleware.Auth(deps.TokenManager))
+		{
+			dms.GET("", deps.DMController.List)
+			dms.POST("", deps.DMController.Open)
+		}
 	}
 
 	if deps.WSTicketController != nil {
@@ -90,6 +103,7 @@ func New(deps Dependencies) *gin.Engine {
 			guilds.PATCH("/:guildId", deps.GuildController.Update)
 			guilds.DELETE("/:guildId", deps.GuildController.Delete)
 			guilds.GET("/:guildId/members", deps.GuildController.ListMembers)
+			guilds.PATCH("/:guildId/members/:userId/role", deps.GuildController.UpdateMemberRole)
 			guilds.DELETE("/:guildId/members/@me", deps.GuildController.Leave)
 			if deps.InviteController != nil {
 				guilds.POST("/:guildId/invites", deps.InviteController.Create)
@@ -97,6 +111,9 @@ func New(deps Dependencies) *gin.Engine {
 			if deps.ChannelController != nil {
 				guilds.GET("/:guildId/channels", deps.ChannelController.List)
 				guilds.POST("/:guildId/channels", deps.ChannelController.Create)
+			}
+			if deps.MessageController != nil {
+				guilds.GET("/:guildId/messages/search", deps.MessageController.Search)
 			}
 		}
 	}
@@ -108,7 +125,7 @@ func New(deps Dependencies) *gin.Engine {
 		}
 	}
 
-	if deps.ChannelController != nil || deps.MessageController != nil {
+	if deps.ChannelController != nil || deps.MessageController != nil || deps.AttachmentController != nil {
 		channels := v1.Group("/channels", middleware.Auth(deps.TokenManager))
 		{
 			if deps.ChannelController != nil {
@@ -120,7 +137,21 @@ func New(deps Dependencies) *gin.Engine {
 				channels.POST("/:channelId/messages", deps.MessageController.Send)
 				channels.PATCH("/:channelId/messages/:messageId", deps.MessageController.Update)
 				channels.DELETE("/:channelId/messages/:messageId", deps.MessageController.Delete)
+				channels.PUT("/:channelId/messages/:messageId/reactions/:emoji", deps.MessageController.AddReaction)
+				channels.DELETE("/:channelId/messages/:messageId/reactions/:emoji", deps.MessageController.RemoveReaction)
 			}
+			if deps.AttachmentController != nil {
+				channels.POST("/:channelId/attachments", deps.AttachmentController.Upload)
+				channels.POST("/:channelId/attachments/presign", deps.AttachmentController.Presign)
+			}
+		}
+	}
+
+	if deps.AttachmentController != nil {
+		attachments := v1.Group("/attachments")
+		{
+			attachments.PUT("/:attachmentId/upload", middleware.Auth(deps.TokenManager), deps.AttachmentController.CompleteUpload)
+			attachments.GET("/:attachmentId/content", deps.AttachmentController.Content)
 		}
 	}
 

@@ -210,6 +210,90 @@ export function removeMessageFromPages(
   }
 }
 
+export function applyReactionAdd(
+  data: MessagesInfiniteData | undefined,
+  messageId: string,
+  emoji: string,
+  isSelf: boolean,
+): MessagesInfiniteData | undefined {
+  if (!data) return data
+
+  return {
+    ...data,
+    pages: data.pages.map((page) =>
+      page.map((item) => {
+        if (item.id !== messageId) return item
+        const current = item.reactions ?? []
+        const idx = current.findIndex((r) => r.emoji === emoji)
+        if (idx === -1) {
+          return {
+            ...item,
+            reactions: [...current, { emoji, count: 1, me: isSelf }],
+          }
+        }
+        const existing = current[idx]
+        if (isSelf && existing.me) {
+          return item
+        }
+        const updated = [...current]
+        updated[idx] = {
+          ...existing,
+          count: existing.count + 1,
+          me: existing.me || isSelf,
+        }
+        return {
+          ...item,
+          reactions: updated,
+        }
+      }),
+    ),
+  }
+}
+
+export function applyReactionRemove(
+  data: MessagesInfiniteData | undefined,
+  messageId: string,
+  emoji: string,
+  isSelf: boolean,
+): MessagesInfiniteData | undefined {
+  if (!data) return data
+
+  return {
+    ...data,
+    pages: data.pages.map((page) =>
+      page.map((item) => {
+        if (item.id !== messageId) return item
+        const current = item.reactions ?? []
+        const idx = current.findIndex((r) => r.emoji === emoji)
+        if (idx === -1) {
+          return item
+        }
+        const existing = current[idx]
+        if (isSelf && !existing.me) {
+          return item
+        }
+        const nextCount = existing.count - 1
+        if (nextCount <= 0) {
+          return {
+            ...item,
+            reactions: current.filter((r) => r.emoji !== emoji),
+          }
+        }
+        const updated = [...current]
+        updated[idx] = {
+          ...existing,
+          count: nextCount,
+          me: isSelf ? false : existing.me,
+        }
+        return {
+          ...item,
+          reactions: updated,
+        }
+      }),
+    ),
+  }
+}
+
 export function flattenPagesChronologically(pages: ChatMessage[][] | undefined): ChatMessage[] {
   if (!pages || pages.length === 0) {
     return []

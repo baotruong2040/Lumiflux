@@ -15,6 +15,7 @@ var (
 	ErrForbidden          = errors.New("forbidden")
 	ErrNotFound           = errors.New("not found")
 	ErrConflict           = errors.New("conflict")
+	ErrPayloadTooLarge    = errors.New("payload too large")
 	ErrRateLimited        = errors.New("rate limited")
 	ErrInternal           = errors.New("internal error")
 )

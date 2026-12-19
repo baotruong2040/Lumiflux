@@ -109,7 +109,7 @@ Key design choices documented in [docs/decisions.md](docs/decisions.md):
 Lumiflux/
 ├── .github/workflows/ci.yml        # CI: go vet, go test -race, oxlint, npm test, vite build
 ├── api/openapi.yaml                # OpenAPI 3.0.3 REST + WS ticket specification
-├── docs/                           # Architecture, 14 ADRs, API docs, QA matrix & scenarios
+├── docs/                           # Architecture, ADRs, API docs, testing & backlog
 ├── discord-clone-api/              # Go Backend (Clean Architecture)
 │   ├── cmd/
 │   │   ├── api/main.go             # Composition root & graceful shutdown
@@ -173,7 +173,7 @@ VITE_API_URL=http://localhost:8080
 VITE_WS_URL=ws://localhost:8080
 ```
 
-> `config.Load()` automatically reads `discord-clone-api/.env` or `discord-clone-api/deployments/.env` if present (without overriding existing shell environment variables). See [docs/api.md §9](docs/api.md#9-biến-môi-trường-cấu-hình-internalconfig) for all configurable variables (`JWT_SECRET`, rate limits, WS intervals, CORS origins).
+> `config.Load()` automatically reads `discord-clone-api/.env` or `discord-clone-api/deployments/.env` if present (without overriding existing shell environment variables). See [docs/api.md §10](docs/api.md#10-biến-môi-trường-cấu-hình-internalconfig) for all configurable variables (`JWT_SECRET`, rate limits, WS intervals, CORS origins).
 
 ### 2) Start PostgreSQL & Redis and Run Migrations
 
@@ -273,18 +273,17 @@ GitHub Actions CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) autom
 | **Broadcast (`cmd/loadtest`, 20 msgs)** | 500 clients | `p50 = 15.66 ms`, `p95 = 24.24 ms`, `p99 = 30.69 ms` | `10,000/10,000` frames delivered |
 | **`BenchmarkFanout` (Actor Hub)** | 1,000 / 10,000 clients | `124,688 ns/op` (`6 B/op`) / `1,867,519 ns/op` (`2 B/op`) | `0 allocs/op`, goroutines return to baseline |
 
-Full test matrices and scenarios are documented in [docs/testing.md](docs/testing.md) and [docs/system_test_scenarios.md](docs/system_test_scenarios.md).
+Full test coverage, system scenarios, and latency measurements are documented in [docs/testing.md](docs/testing.md).
 
 ---
 
 ## 7. Documentation
 
 - **System Architecture & DB/WS Design:** [docs/architecture.md](docs/architecture.md)
-- **Architecture Decision Records (ADR-001..014):** [docs/decisions.md](docs/decisions.md)
-- **Requirements & Acceptance Criteria:** [docs/requirements.md](docs/requirements.md)
+- **Architecture Decision Records (ADRs):** [docs/decisions.md](docs/decisions.md)
 - **REST & WebSocket Specification:** [docs/api.md](docs/api.md) and [api/openapi.yaml](api/openapi.yaml)
-- **QA Matrix & System Test Scenarios:** [docs/testing.md](docs/testing.md) and [docs/system_test_scenarios.md](docs/system_test_scenarios.md)
-- **Sprint Progress & Evidence Log:** [docs/14_day_sprint_progress_tracker.md](docs/14_day_sprint_progress_tracker.md) and [docs/progress.md](docs/progress.md)
+- **Testing & Benchmarks:** [docs/testing.md](docs/testing.md)
+- **Known Issues & Feature Backlog:** [docs/backlog_and_issues.md](docs/backlog_and_issues.md)
 
 ---
 
