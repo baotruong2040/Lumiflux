@@ -11,6 +11,7 @@ export { channelApi } from './channelApi'
 export { dmApi } from './dmApi'
 export { guildApi } from './guildApi'
 export { messageApi } from './messageApi'
+export { voiceApi } from './voiceApi'
 export { wsApi } from './wsApi'
 export { configureHttpClientAuth, createHttpClient, httpClient, resolveApiUrl } from './httpClient'
 export type {
@@ -52,6 +53,11 @@ export type {
   UpdateMemberRoleRequest,
   UpdateMessageRequest,
   UpdateMeRequest,
+  GuildVoiceStatesResponse,
+  ICEServerConfig,
   User,
+  VoiceJoinResult,
+  VoiceSignalEvent,
+  VoiceState,
   WSTicketResponse,
 } from './types'

@@ -115,6 +115,7 @@ export interface CreateInviteRequest {
 
 export interface CreateChannelRequest {
   name: string
+  type?: number
   topic?: string | null
 }
 
@@ -225,4 +226,49 @@ export class ApiError extends Error {
     this.code = code
     this.retryAfter = retryAfter
   }
+}
+
+export interface ICEServerConfig {
+  urls: string[]
+  username?: string
+  credential?: string
+}
+
+export interface VoiceState {
+  guildId: string
+  channelId: string
+  userId: string
+  sessionId: string
+  username: string
+  displayName: string
+  avatarUrl: string | null
+  selfMute: boolean
+  selfDeaf: boolean
+  joinedAt: string
+}
+
+export interface VoiceJoinResult {
+  guildId: string
+  channelId: string
+  sessionId: string
+  selfState: VoiceState
+  participants: VoiceState[]
+  iceServers: ICEServerConfig[]
+}
+
+export interface GuildVoiceStatesResponse {
+  states: VoiceState[]
+  iceServers: ICEServerConfig[]
+}
+
+export interface VoiceSignalEvent {
+  guildId: string
+  channelId: string
+  fromUserId: string
+  fromSessionId?: string
+  toUserId: string
+  toSessionId?: string
+  type: 'offer' | 'answer' | 'candidate'
+  sdp?: string
+  candidate?: RTCIceCandidateInit
 }

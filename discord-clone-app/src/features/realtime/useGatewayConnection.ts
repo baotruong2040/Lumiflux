@@ -5,6 +5,8 @@ import { gatewayClient } from '../../core/gateway'
 import type { GatewayConnectionStatus } from '../../core/gateway'
 import { applyGatewayEventToCache, handleGatewayResync } from './realtimeHandlers'
 import { useDmStore } from '../dm/dmStore'
+import { voiceManager } from '../voice/VoiceManager'
+import { useVoiceStore } from '../voice/voiceStore'
 import { useTypingStore } from './typingStore'
 
 function subscribeGatewayStatus(onStoreChange: () => void): () => void {
@@ -24,9 +26,11 @@ export function useGatewayConnection(user: User | null): GatewayConnectionStatus
 
   useEffect(() => {
     if (!userId) {
+      voiceManager.leave({ sendFrame: false })
       gatewayClient.disconnect()
       useTypingStore.getState().clearAll()
       useDmStore.getState().clearAll()
+      useVoiceStore.getState().clearAll()
       return
     }
 
@@ -48,9 +52,11 @@ export function useGatewayConnection(user: User | null): GatewayConnectionStatus
       window.removeEventListener('online', handleOnline)
       offEvent()
       offResync()
+      voiceManager.leave({ sendFrame: false })
       gatewayClient.disconnect()
       useTypingStore.getState().clearAll()
       useDmStore.getState().clearAll()
+      useVoiceStore.getState().clearAll()
     }
   }, [queryClient, userId])
 

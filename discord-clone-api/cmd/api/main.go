@@ -104,11 +104,23 @@ func main() {
 		os.Exit(1)
 	}
 
+	voiceStore := redisstore.NewVoiceStore(redisClient)
+	voiceSvc := service.NewVoiceService(
+		guildRepo,
+		channelRepo,
+		userRepo,
+		voiceStore,
+		eventPublisher,
+		cfg.VoiceMaxParticipants,
+		cfg.VoiceStateTTL,
+		service.BuildICEServers(cfg.VoiceICEServers, cfg.VoiceTURNUsername, cfg.VoiceTURNCredential),
+	)
+
 	authSvc := service.NewAuthService(userRepo, tokenStore, pwHasher, jwtMgr, cfg.RefreshTokenTTL)
 	dmSvc := service.NewDMService(userRepo, dmRepo)
-	guildSvc := service.NewGuildService(guildRepo, presenceStore, hub, eventPublisher)
+	guildSvc := service.NewGuildService(guildRepo, presenceStore, hub, eventPublisher).WithVoiceCleaner(voiceSvc)
 	inviteSvc := service.NewInviteService(guildRepo, inviteRepo, hub, eventPublisher)
-	channelSvc := service.NewChannelService(guildRepo, channelRepo, eventPublisher)
+	channelSvc := service.NewChannelService(guildRepo, channelRepo, eventPublisher).WithVoiceCleaner(voiceSvc)
 	attachmentSvc := service.NewAttachmentService(guildRepo, channelRepo, dmRepo, attachmentRepo, objectStore, cfg.AttachmentMaxBytes)
 	messageSvc := service.NewMessageService(
 		guildRepo,
@@ -131,6 +143,7 @@ func main() {
 		3*time.Second,
 	).WithDM(dmRepo, userRepo)
 	gateway.BindRealtimeHooks(hub, realtimeSvc, log)
+	gateway.BindVoiceHooks(hub, voiceSvc, log)
 	wsHandler := gateway.NewHandler(hub, ticketSvc, guildRepo, cfg.CORSAllowedOrigins, log)
 
 	engine := router.New(router.Dependencies{
@@ -147,6 +160,7 @@ func main() {
 		ChannelController:    controller.NewChannelController(channelSvc, middleware.GetUserID),
 		MessageController:    controller.NewMessageController(messageSvc, middleware.GetUserID),
 		AttachmentController: controller.NewAttachmentController(attachmentSvc, middleware.GetUserID),
+		VoiceController:      controller.NewVoiceController(voiceSvc, middleware.GetUserID),
 		WSTicketController:   controller.NewWSTicketController(ticketSvc, middleware.GetUserID),
 		WSHandler:            wsHandler.ServeGin,
 	})

@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
-import type { Channel, Guild, GuildRole, User } from '../../../core/api'
+import type { Channel, Guild, GuildRole, User, VoiceState } from '../../../core/api'
 import { isTauriRuntime } from '../../../core/platform'
 import { useThemeStore } from '../../../theme/themeStore'
+import { VoiceConnectionBar } from '../../voice/components/VoiceConnectionBar'
+import { useVoiceStore } from '../../voice/voiceStore'
 import { getInitials } from '../utils/workspaceHelpers'
 import {
   AlertCircleIcon,
@@ -10,7 +12,9 @@ import {
   CloseIcon,
   EditIcon,
   HashIcon,
+  HeadphoneOffIcon,
   LogOutIcon,
+  MicOffIcon,
   MoonIcon,
   PlusIcon,
   RefreshIcon,
@@ -18,7 +22,10 @@ import {
   SunIcon,
   TrashIcon,
   UserPlusIcon,
+  Volume2Icon,
 } from './Icons'
+
+const EMPTY_VOICE_MAP: Record<string, VoiceState> = {}
 
 export interface ChannelSidebarProps {
   user: User | null
@@ -29,8 +36,8 @@ export interface ChannelSidebarProps {
   isLoadingChannels: boolean
   channelsError: boolean
   onRetryChannels: () => void
-  onSelectChannel: (channelId: string) => void
-  onOpenCreateChannel: () => void
+  onSelectChannel: (channel: Channel) => void
+  onOpenCreateChannel: (defaultType?: 0 | 1) => void
   onOpenEditChannel: (channel: Channel) => void
   onOpenDeleteChannel: (channel: Channel) => void
   onOpenInvite: () => void
@@ -38,6 +45,7 @@ export interface ChannelSidebarProps {
   onOpenLeaveServer: () => void
   onOpenDeleteServer: () => void
   onOpenSettings: () => void
+  onOpenVoiceStage: (guildId: string, channelId: string) => void
   onLogout: () => void
   onCloseMobileNav?: () => void
 }
@@ -60,6 +68,7 @@ export function ChannelSidebar({
   onOpenLeaveServer,
   onOpenDeleteServer,
   onOpenSettings,
+  onOpenVoiceStage,
   onLogout,
   onCloseMobileNav,
 }: ChannelSidebarProps) {
@@ -77,6 +86,25 @@ export function ChannelSidebar({
   const canManageChannels = role === 'owner' || role === 'admin'
   const isOwner = role === 'owner'
   const platformLabel = isTauriRuntime() ? 'Desktop' : 'Web'
+
+  const guildVoiceMap = useVoiceStore((s) =>
+    activeGuild ? (s.voiceStatesByGuild[activeGuild.id] ?? EMPTY_VOICE_MAP) : EMPTY_VOICE_MAP,
+  )
+  const speakingByUser = useVoiceStore((s) => s.speakingByUser)
+  const activeVoiceChannelId = useVoiceStore((s) => s.activeChannelId)
+  const voiceConnectionState = useVoiceStore((s) => s.connectionState)
+
+  const textChannels = channels.filter((c) => c.type !== 1)
+  const voiceChannels = channels.filter((c) => c.type === 1)
+  const voiceOccupantsByChannel = new Map<string, VoiceState[]>()
+  for (const occ of Object.values(guildVoiceMap)) {
+    const list = voiceOccupantsByChannel.get(occ.channelId) ?? []
+    list.push(occ)
+    voiceOccupantsByChannel.set(occ.channelId, list)
+  }
+  for (const list of voiceOccupantsByChannel.values()) {
+    list.sort((a, b) => a.joinedAt.localeCompare(b.joinedAt) || a.userId.localeCompare(b.userId))
+  }
 
   useEffect(() => {
     if (!menuOpen) return
@@ -247,97 +275,231 @@ export function ChannelSidebar({
             <p>Hãy tạo hoặc tham gia một server ở thanh bên trái để bắt đầu.</p>
           </div>
         ) : (
-          <section className="ws-channel-group" aria-label="Danh sách kênh văn bản">
-            <div className="ws-channel-group-header">
-              <span>Kênh văn bản</span>
-              {canManageChannels && (
-                <button
-                  type="button"
-                  className="ws-channel-add-btn"
-                  onClick={onOpenCreateChannel}
-                  title="Tạo kênh mới"
-                  aria-label="Tạo kênh mới"
-                >
-                  <PlusIcon width={16} height={16} />
-                </button>
-              )}
-            </div>
-
-            {isLoadingChannels ? (
-              <div className="ws-channel-skeleton-group" role="status" aria-live="polite">
-                <span className="sr-only">Đang tải danh sách kênh...</span>
-                <div className="ws-skeleton-row" />
-                <div className="ws-skeleton-row ws-skeleton-row-short" />
-                <div className="ws-skeleton-row" />
+          <>
+            <section className="ws-channel-group" aria-label="Danh sách kênh văn bản">
+              <div className="ws-channel-group-header">
+                <span>Kênh văn bản</span>
+                {canManageChannels && (
+                  <button
+                    type="button"
+                    className="ws-channel-add-btn"
+                    onClick={() => onOpenCreateChannel(0)}
+                    title="Tạo kênh văn bản"
+                    aria-label="Tạo kênh văn bản"
+                  >
+                    <PlusIcon width={16} height={16} />
+                  </button>
+                )}
               </div>
-            ) : channelsError ? (
-              <div className="ws-sidebar-error" role="alert">
-                <div className="ws-sidebar-error-msg">
-                  <AlertCircleIcon width={15} height={15} />
-                  <span>Không tải được danh sách kênh.</span>
+
+              {isLoadingChannels ? (
+                <div className="ws-channel-skeleton-group" role="status" aria-live="polite">
+                  <span className="sr-only">Đang tải danh sách kênh...</span>
+                  <div className="ws-skeleton-row" />
+                  <div className="ws-skeleton-row ws-skeleton-row-short" />
+                  <div className="ws-skeleton-row" />
                 </div>
-                <button
-                  type="button"
-                  className="ws-sidebar-retry-btn"
-                  onClick={onRetryChannels}
-                >
-                  <RefreshIcon width={14} height={14} />
-                  <span>Thử lại</span>
-                </button>
-              </div>
-            ) : channels.length === 0 ? (
-              <div className="ws-channel-empty-hint">
-                <p>Server này chưa có kênh văn bản nào.</p>
-              </div>
-            ) : (
-              <ul className="ws-channel-list">
-                {channels.map((channel) => {
-                  const isActive = channel.id === activeChannelId
-                  return (
-                    <li
-                      key={channel.id}
-                      className={`ws-channel-row ${isActive ? 'ws-channel-row-active' : ''}`}
-                    >
-                      <button
-                        type="button"
-                        className="ws-channel-btn"
-                        onClick={() => onSelectChannel(channel.id)}
-                        aria-current={isActive ? 'page' : undefined}
+              ) : channelsError ? (
+                <div className="ws-sidebar-error" role="alert">
+                  <div className="ws-sidebar-error-msg">
+                    <AlertCircleIcon width={15} height={15} />
+                    <span>Không tải được danh sách kênh.</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="ws-sidebar-retry-btn"
+                    onClick={onRetryChannels}
+                  >
+                    <RefreshIcon width={14} height={14} />
+                    <span>Thử lại</span>
+                  </button>
+                </div>
+              ) : textChannels.length === 0 ? (
+                <div className="ws-channel-empty-hint">
+                  <p>Server này chưa có kênh văn bản nào.</p>
+                </div>
+              ) : (
+                <ul className="ws-channel-list">
+                  {textChannels.map((channel) => {
+                    const isActive = channel.id === activeChannelId
+                    return (
+                      <li
+                        key={channel.id}
+                        className={`ws-channel-row ${isActive ? 'ws-channel-row-active' : ''}`}
                       >
-                        <HashIcon className="ws-channel-hash" width={16} height={16} />
-                        <span className="ws-channel-name">{channel.name}</span>
-                      </button>
+                        <button
+                          type="button"
+                          className="ws-channel-btn"
+                          onClick={() => onSelectChannel(channel)}
+                          aria-current={isActive ? 'page' : undefined}
+                        >
+                          <HashIcon className="ws-channel-hash" width={16} height={16} />
+                          <span className="ws-channel-name">{channel.name}</span>
+                        </button>
 
-                      {canManageChannels && (
-                        <div className="ws-channel-actions">
-                          <button
-                            type="button"
-                            className="ws-channel-icon-btn"
-                            onClick={() => onOpenEditChannel(channel)}
-                            title={`Sửa kênh #${channel.name}`}
-                            aria-label={`Sửa kênh #${channel.name}`}
+                        {canManageChannels && (
+                          <div className="ws-channel-actions">
+                            <button
+                              type="button"
+                              className="ws-channel-icon-btn"
+                              onClick={() => onOpenEditChannel(channel)}
+                              title={`Sửa kênh #${channel.name}`}
+                              aria-label={`Sửa kênh #${channel.name}`}
+                            >
+                              <EditIcon />
+                            </button>
+                            <button
+                              type="button"
+                              className="ws-channel-icon-btn ws-channel-icon-btn-danger"
+                              onClick={() => onOpenDeleteChannel(channel)}
+                              title={`Xóa kênh #${channel.name}`}
+                              aria-label={`Xóa kênh #${channel.name}`}
+                            >
+                              <TrashIcon />
+                            </button>
+                          </div>
+                        )}
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </section>
+
+            {!isLoadingChannels && !channelsError && (
+              <section
+                className="ws-channel-group ws-voice-section-gap"
+                aria-label="Danh sách kênh thoại"
+              >
+                <div className="ws-channel-group-header">
+                  <span>Kênh thoại</span>
+                  {canManageChannels && (
+                    <button
+                      type="button"
+                      className="ws-channel-add-btn"
+                      onClick={() => onOpenCreateChannel(1)}
+                      title="Tạo kênh thoại"
+                      aria-label="Tạo kênh thoại"
+                    >
+                      <PlusIcon width={16} height={16} />
+                    </button>
+                  )}
+                </div>
+
+                {voiceChannels.length === 0 ? (
+                  <div className="ws-channel-empty-hint">
+                    <p>Chưa có kênh thoại nào.</p>
+                  </div>
+                ) : (
+                  <ul className="ws-channel-list">
+                    {voiceChannels.map((channel) => {
+                      const isActive = channel.id === activeChannelId
+                      const isConnectedHere =
+                        activeVoiceChannelId === channel.id && voiceConnectionState !== 'idle'
+                      const occupants = voiceOccupantsByChannel.get(channel.id) ?? []
+
+                      return (
+                        <li key={channel.id} className="ws-voice-channel-wrap">
+                          <div
+                            className={`ws-channel-row ${isActive ? 'ws-channel-row-active' : ''} ${
+                              isConnectedHere ? 'ws-voice-row-connected' : ''
+                            }`}
                           >
-                            <EditIcon />
-                          </button>
-                          <button
-                            type="button"
-                            className="ws-channel-icon-btn ws-channel-icon-btn-danger"
-                            onClick={() => onOpenDeleteChannel(channel)}
-                            title={`Xóa kênh #${channel.name}`}
-                            aria-label={`Xóa kênh #${channel.name}`}
-                          >
-                            <TrashIcon />
-                          </button>
-                        </div>
-                      )}
-                    </li>
-                  )
-                })}
-              </ul>
+                            <button
+                              type="button"
+                              className="ws-channel-btn"
+                              onClick={() => onSelectChannel(channel)}
+                              aria-current={isActive ? 'page' : undefined}
+                            >
+                              <Volume2Icon className="ws-channel-hash" width={16} height={16} />
+                              <span className="ws-channel-name">{channel.name}</span>
+                              {occupants.length > 0 && (
+                                <span
+                                  className="ws-voice-count-badge"
+                                  aria-label={`${occupants.length} người đang nói chuyện`}
+                                >
+                                  {occupants.length}
+                                </span>
+                              )}
+                            </button>
+
+                            {canManageChannels && (
+                              <div className="ws-channel-actions">
+                                <button
+                                  type="button"
+                                  className="ws-channel-icon-btn"
+                                  onClick={() => onOpenEditChannel(channel)}
+                                  title={`Sửa kênh thoại ${channel.name}`}
+                                  aria-label={`Sửa kênh thoại ${channel.name}`}
+                                >
+                                  <EditIcon />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="ws-channel-icon-btn ws-channel-icon-btn-danger"
+                                  onClick={() => onOpenDeleteChannel(channel)}
+                                  title={`Xóa kênh thoại ${channel.name}`}
+                                  aria-label={`Xóa kênh thoại ${channel.name}`}
+                                >
+                                  <TrashIcon />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+
+                          {occupants.length > 0 && (
+                            <ul className="ws-voice-occupants" aria-label={`Thành viên trong ${channel.name}`}>
+                              {occupants.map((occ) => {
+                                const isSpeaking =
+                                  Boolean(speakingByUser[occ.userId]) && !occ.selfMute && !occ.selfDeaf
+                                return (
+                                  <li
+                                    key={occ.userId}
+                                    className={`ws-voice-occupant ${isSpeaking ? 'ws-voice-occupant-speaking' : ''}`}
+                                  >
+                                    <span className="ws-voice-occupant-main">
+                                      <span
+                                        className={`ws-voice-occupant-avatar ${
+                                          isSpeaking ? 'ws-voice-speaking-ring' : ''
+                                        }`}
+                                      >
+                                        {occ.avatarUrl ? (
+                                          <img
+                                            src={occ.avatarUrl}
+                                            alt={occ.displayName}
+                                            width={22}
+                                            height={22}
+                                          />
+                                        ) : (
+                                          <span>{getInitials(occ.displayName || occ.username)}</span>
+                                        )}
+                                      </span>
+                                      <span className="ws-voice-occupant-name">{occ.displayName}</span>
+                                    </span>
+
+                                    {(occ.selfMute || occ.selfDeaf) && (
+                                      <span className="ws-voice-occupant-flags" aria-hidden="true">
+                                        {occ.selfMute && <MicOffIcon width={12} height={12} />}
+                                        {occ.selfDeaf && <HeadphoneOffIcon width={12} height={12} />}
+                                      </span>
+                                    )}
+                                  </li>
+                                )
+                              })}
+                            </ul>
+                          )}
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+              </section>
             )}
-          </section>
+          </>
         )}
       </div>
+
+      <VoiceConnectionBar onOpenVoiceStage={onOpenVoiceStage} />
 
       <footer className="ws-user-panel">
         <div className="ws-user-meta">
