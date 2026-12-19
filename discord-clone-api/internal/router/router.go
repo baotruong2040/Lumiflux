@@ -27,6 +27,7 @@ type Dependencies struct {
 	MessageController    *controller.MessageController
 	AttachmentController *controller.AttachmentController
 	MediaController      *controller.MediaController
+	VoiceController      *controller.VoiceController
 	WSTicketController   *controller.WSTicketController
 	WSHandler            gin.HandlerFunc
 }
@@ -117,6 +118,9 @@ func New(deps Dependencies) *gin.Engine {
 			}
 			if deps.MessageController != nil {
 				guilds.GET("/:guildId/messages/search", deps.MessageController.Search)
+			}
+			if deps.VoiceController != nil {
+				guilds.GET("/:guildId/voice-states", deps.VoiceController.ListGuildStates)
 			}
 		}
 	}

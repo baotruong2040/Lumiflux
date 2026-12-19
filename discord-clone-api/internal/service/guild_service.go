@@ -32,6 +32,7 @@ type GuildService struct {
 	subscriptions domain.GuildSubscriptionManager
 	publisher     domain.GuildEventPublisher
 	media         *MediaService
+	voiceCleaner  domain.VoiceLifecycleCleaner
 }
 
 // NewGuildService constructs a GuildService with optional presence, subscription, and event publisher hooks.
@@ -66,6 +67,11 @@ func (s *GuildService) MaxIconBytes() int64 {
 	return s.media.MaxBytes()
 }
 
+// WithVoiceCleaner attaches a voice cleanup coordinator for guild deletion and leave events.
+func (s *GuildService) WithVoiceCleaner(cleaner domain.VoiceLifecycleCleaner) *GuildService {
+	s.voiceCleaner = cleaner
+	return s
+}
 // CreateGuild creates a guild together with its default #general text channel and owner membership.
 func (s *GuildService) CreateGuild(ctx context.Context, ownerID uuid.UUID, input CreateGuildInput) (*domain.Guild, error) {
 	name, err := validateGuildName(input.Name)
@@ -221,6 +227,9 @@ func (s *GuildService) DeleteGuild(ctx context.Context, userID, guildID uuid.UUI
 	if err := s.guilds.Delete(ctx, guildID); err != nil {
 		return err
 	}
+	if s.voiceCleaner != nil {
+		s.voiceCleaner.HandleGuildDelete(ctx, guildID)
+	}
 	s.publisher.PublishGuildDelete(ctx, guildID)
 	return nil
 }
@@ -316,6 +325,9 @@ func (s *GuildService) LeaveGuild(ctx context.Context, userID, guildID uuid.UUID
 
 	if err := s.guilds.RemoveMember(ctx, guildID, userID); err != nil {
 		return err
+	}
+	if s.voiceCleaner != nil {
+		s.voiceCleaner.HandleGuildMemberRemove(ctx, guildID, userID)
 	}
 
 	s.subscriptions.Unsubscribe(ctx, userID, guildID)

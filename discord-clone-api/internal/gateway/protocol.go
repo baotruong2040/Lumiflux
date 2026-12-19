@@ -28,6 +28,13 @@ const (
 	EventTypingStart       = "TYPING_START"
 	EventUserTyping        = "USER_TYPING"
 	EventError             = "ERROR"
+	EventVoiceJoin         = "VOICE_JOIN"
+	EventVoiceLeave        = "VOICE_LEAVE"
+	EventVoiceState        = "VOICE_STATE"
+	EventVoiceSignal       = "VOICE_SIGNAL"
+	EventVoiceSpeaking     = "VOICE_SPEAKING"
+	EventVoiceJoined       = "VOICE_JOINED"
+	EventVoiceStateUpdate  = "VOICE_STATE_UPDATE"
 	EventMessageCreate         = "MESSAGE_CREATE"
 	EventMessageUpdate         = "MESSAGE_UPDATE"
 	EventMessageDelete         = "MESSAGE_DELETE"
@@ -60,8 +67,42 @@ type OutboundFrame struct {
 // ReadyPayload is dispatched immediately upon successful WebSocket registration.
 type ReadyPayload struct {
 	UserID              uuid.UUID   `json:"userId"`
+	SessionID           uuid.UUID   `json:"sessionId"`
 	GuildIDs            []uuid.UUID `json:"guildIds"`
 	HeartbeatIntervalMs int64       `json:"heartbeatIntervalMs"`
+}
+
+// VoiceJoinPayload represents a client's VOICE_JOIN request frame.
+type VoiceJoinPayload struct {
+	ChannelID uuid.UUID `json:"channelId"`
+	SelfMute  *bool     `json:"selfMute,omitempty"`
+	Muted     *bool     `json:"muted,omitempty"`
+	SelfDeaf  *bool     `json:"selfDeaf,omitempty"`
+	Deafened  *bool     `json:"deafened,omitempty"`
+}
+
+// VoiceStatePayload represents a client's VOICE_STATE mute/deafen update frame.
+type VoiceStatePayload struct {
+	SelfMute *bool `json:"selfMute,omitempty"`
+	Muted    *bool `json:"muted,omitempty"`
+	SelfDeaf *bool `json:"selfDeaf,omitempty"`
+	Deafened *bool `json:"deafened,omitempty"`
+}
+
+// VoiceSpeakingPayload represents a client's VOICE_SPEAKING indicator frame.
+type VoiceSpeakingPayload struct {
+	ChannelID uuid.UUID `json:"channelId"`
+	Speaking  bool      `json:"speaking"`
+}
+
+// VoiceSignalPayload represents a client's VOICE_SIGNAL SDP or ICE candidate relay frame.
+type VoiceSignalPayload struct {
+	ChannelID    uuid.UUID       `json:"channelId"`
+	TargetUserID uuid.UUID       `json:"targetUserId"`
+	ToUserID     uuid.UUID       `json:"toUserId"`
+	Type         string          `json:"type"`
+	SDP          *string         `json:"sdp,omitempty"`
+	Candidate    json.RawMessage `json:"candidate,omitempty"`
 }
 
 // ErrorPayload describes a protocol-level error frame sent to a connected client.

@@ -919,11 +919,22 @@ func newTestRouterWithCleanup(t *testing.T, pgErr, redisErr error) (*gin.Engine,
 		jwtMgr,
 		cfg.RefreshTokenTTL,
 	).WithMedia(mediaSvc).WithRealtime(guildRepo, dmRepo, domain.NoopUserEventPublisher{})
+	voiceSvc := service.NewVoiceService(
+		guildRepo,
+		channelRepo,
+		userRepo,
+		newMemoryVoiceStateStore(),
+		domain.NoopVoiceEventPublisher{},
+		16,
+		90*time.Second,
+		service.BuildICEServers([]string{"stun:stun.l.google.com:19302"}, "", ""),
+	)
 	dmSvc := service.NewDMService(userRepo, dmRepo)
 	guildSvc := service.NewGuildService(guildRepo, nil, domain.NoopGuildSubscriptionManager{}, domain.NoopGuildEventPublisher{}).
-		WithMedia(mediaSvc)
+		WithMedia(mediaSvc).
+		WithVoiceCleaner(voiceSvc)
 	inviteSvc := service.NewInviteService(guildRepo, inviteRepo, domain.NoopGuildSubscriptionManager{}, domain.NoopGuildEventPublisher{})
-	channelSvc := service.NewChannelService(guildRepo, channelRepo, domain.NoopChannelEventPublisher{})
+	channelSvc := service.NewChannelService(guildRepo, channelRepo, domain.NoopChannelEventPublisher{}).WithVoiceCleaner(voiceSvc)
 	attachmentSvc := service.NewAttachmentService(guildRepo, channelRepo, dmRepo, attachmentRepo, objectStore, 5*1024*1024)
 	messageSvc := service.NewMessageService(
 		guildRepo,
@@ -949,6 +960,7 @@ func newTestRouterWithCleanup(t *testing.T, pgErr, redisErr error) (*gin.Engine,
 			cancel()
 			<-hubDone
 		})
+		gateway.BindVoiceHooks(hub, voiceSvc, log)
 		wsHandler = gateway.NewHandler(hub, ticketSvc, guildRepo, cfg.CORSAllowedOrigins, log).ServeGin
 	}
 
@@ -967,6 +979,7 @@ func newTestRouterWithCleanup(t *testing.T, pgErr, redisErr error) (*gin.Engine,
 		MessageController:    controller.NewMessageController(messageSvc, middleware.GetUserID),
 		MediaController:      controller.NewMediaController(mediaSvc),
 		AttachmentController: controller.NewAttachmentController(attachmentSvc, middleware.GetUserID),
+		VoiceController:      controller.NewVoiceController(voiceSvc, middleware.GetUserID),
 		WSTicketController:   controller.NewWSTicketController(ticketSvc, middleware.GetUserID),
 		WSHandler:            wsHandler,
 	})
@@ -1732,4 +1745,155 @@ func TestRouter_UserAvatarAndGuildIconEndpoints(t *testing.T) {
 	assert.Equal(t, pngBytes, iconRec.Body.Bytes())
 }
 
+type memoryVoiceStateStore struct {
+	mu     sync.Mutex
+	states map[uuid.UUID]domain.VoiceState
+}
+
+func newMemoryVoiceStateStore() *memoryVoiceStateStore {
+	return &memoryVoiceStateStore{states: make(map[uuid.UUID]domain.VoiceState)}
+}
+
+func (s *memoryVoiceStateStore) SetUserState(_ context.Context, state domain.VoiceState, _ time.Duration) (*domain.VoiceState, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var prevPtr *domain.VoiceState
+	if prev, ok := s.states[state.UserID]; ok {
+		cp := prev
+		prevPtr = &cp
+	}
+	s.states[state.UserID] = state
+	return prevPtr, nil
+}
+
+func (s *memoryVoiceStateStore) GetUserState(_ context.Context, userID uuid.UUID) (*domain.VoiceState, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, ok := s.states[userID]
+	if !ok {
+		return nil, nil
+	}
+	cp := st
+	return &cp, nil
+}
+
+func (s *memoryVoiceStateStore) RefreshUserStateTTL(context.Context, domain.VoiceState, time.Duration) error {
+	return nil
+}
+
+func (s *memoryVoiceStateStore) RemoveUserState(_ context.Context, userID uuid.UUID) (*domain.VoiceState, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	prev, ok := s.states[userID]
+	if !ok {
+		return nil, nil
+	}
+	delete(s.states, userID)
+	cp := prev
+	return &cp, nil
+}
+
+func (s *memoryVoiceStateStore) RemoveChannelStates(_ context.Context, guildID, channelID uuid.UUID) ([]domain.VoiceState, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var removed []domain.VoiceState
+	for uid, st := range s.states {
+		if st.GuildID == guildID && st.ChannelID == channelID {
+			removed = append(removed, st)
+			delete(s.states, uid)
+		}
+	}
+	return removed, nil
+}
+
+func (s *memoryVoiceStateStore) RemoveGuildStates(_ context.Context, guildID uuid.UUID) ([]domain.VoiceState, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var removed []domain.VoiceState
+	for uid, st := range s.states {
+		if st.GuildID == guildID {
+			removed = append(removed, st)
+			delete(s.states, uid)
+		}
+	}
+	return removed, nil
+}
+
+func (s *memoryVoiceStateStore) ListByGuild(_ context.Context, guildID uuid.UUID) ([]domain.VoiceState, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]domain.VoiceState, 0)
+	for _, st := range s.states {
+		if st.GuildID == guildID {
+			out = append(out, st)
+		}
+	}
+	return out, nil
+}
+
+func (s *memoryVoiceStateStore) ListByChannel(_ context.Context, channelID uuid.UUID) ([]domain.VoiceState, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]domain.VoiceState, 0)
+	for _, st := range s.states {
+		if st.ChannelID == channelID {
+			out = append(out, st)
+		}
+	}
+	return out, nil
+}
+
+func TestRouter_VoiceChannelAndVoiceStates(t *testing.T) {
+	r, _ := newTestRouter(nil, nil)
+
+	reg := func(username string) dto.AuthResponse {
+		rec := doJSONRequest(t, r, http.MethodPost, "/api/v1/auth/register", dto.RegisterRequest{
+			Username:    username,
+			Email:       username + "@example.com",
+			DisplayName: username,
+			Password:    "Password123!",
+		}, nil)
+		require.Equal(t, http.StatusCreated, rec.Code)
+		var out dto.AuthResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+		return out
+	}
+
+	owner := reg("voice_r_owner")
+	outsider := reg("voice_r_outsider")
+	ownerHdr := map[string]string{"Authorization": "Bearer " + owner.AccessToken}
+	outsiderHdr := map[string]string{"Authorization": "Bearer " + outsider.AccessToken}
+
+	rec := doJSONRequest(t, r, http.MethodPost, "/api/v1/guilds", dto.CreateGuildRequest{Name: "Voice Router Guild"}, ownerHdr)
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var guild dto.GuildResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &guild))
+
+	voiceType := domain.ChannelTypeVoice
+	rec = doJSONRequest(t, r, http.MethodPost, "/api/v1/guilds/"+guild.ID.String()+"/channels", dto.CreateChannelRequest{
+		Name: "Voice Lounge",
+		Type: &voiceType,
+	}, ownerHdr)
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var ch dto.ChannelResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ch))
+	assert.Equal(t, domain.ChannelTypeVoice, ch.Type)
+
+	// Text messages on voice channel rejected with 400.
+	rec = doJSONRequest(t, r, http.MethodPost, "/api/v1/channels/"+ch.ID.String()+"/messages", dto.SendMessageRequest{
+		Content: "not allowed",
+	}, ownerHdr)
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+
+	// Voice states returned for member and forbidden for outsider.
+	rec = doJSONRequest(t, r, http.MethodGet, "/api/v1/guilds/"+guild.ID.String()+"/voice-states", nil, ownerHdr)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var vsResp dto.GuildVoiceStatesResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &vsResp))
+	assert.Empty(t, vsResp.States)
+	assert.NotEmpty(t, vsResp.ICEServers)
+
+	rec = doJSONRequest(t, r, http.MethodGet, "/api/v1/guilds/"+guild.ID.String()+"/voice-states", nil, outsiderHdr)
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+}
 

@@ -43,6 +43,7 @@ var (
 	_ domain.UserEventPublisher     = (*EventPublisher)(nil)
 	_ domain.PresenceEventPublisher = (*EventPublisher)(nil)
 	_ domain.TypingEventPublisher   = (*EventPublisher)(nil)
+	_ domain.VoiceEventPublisher    = (*EventPublisher)(nil)
 )
 
 // NewEventPublisher constructs a Redis Pub/Sub EventPublisher.
@@ -516,6 +517,78 @@ func (p *EventPublisher) PublishDMUserTyping(
 		Username:  username,
 		Timestamp: timestamp,
 	})
+}
+
+type voiceStateEventData struct {
+	GuildID     uuid.UUID `json:"guildId"`
+	ChannelID   uuid.UUID `json:"channelId"`
+	UserID      uuid.UUID `json:"userId"`
+	SessionID   uuid.UUID `json:"sessionId"`
+	Username    string    `json:"username"`
+	DisplayName string    `json:"displayName"`
+	AvatarURL   *string   `json:"avatarUrl"`
+	SelfMute    bool      `json:"selfMute"`
+	SelfDeaf    bool      `json:"selfDeaf"`
+	JoinedAt    time.Time `json:"joinedAt"`
+}
+
+type voiceStateUpdateEventData struct {
+	GuildID   uuid.UUID            `json:"guildId"`
+	UserID    uuid.UUID            `json:"userId"`
+	ChannelID *uuid.UUID           `json:"channelId"`
+	State     *voiceStateEventData `json:"state"`
+}
+
+type voiceSpeakingEventData struct {
+	GuildID   uuid.UUID `json:"guildId"`
+	ChannelID uuid.UUID `json:"channelId"`
+	UserID    uuid.UUID `json:"userId"`
+	Speaking  bool      `json:"speaking"`
+}
+
+// PublishVoiceStateUpdate broadcasts VOICE_STATE_UPDATE onto guild:{guildID}.
+func (p *EventPublisher) PublishVoiceStateUpdate(
+	ctx context.Context,
+	guildID, userID uuid.UUID,
+	channelID *uuid.UUID,
+	state *domain.VoiceState,
+) {
+	var stPayload *voiceStateEventData
+	if state != nil {
+		stPayload = &voiceStateEventData{
+			GuildID:     state.GuildID,
+			ChannelID:   state.ChannelID,
+			UserID:      state.UserID,
+			SessionID:   state.SessionID,
+			Username:    state.Username,
+			DisplayName: state.DisplayName,
+			AvatarURL:   state.AvatarURL,
+			SelfMute:    state.SelfMute,
+			SelfDeaf:    state.SelfDeaf,
+			JoinedAt:    state.JoinedAt,
+		}
+	}
+	p.publish(ctx, guildID, "VOICE_STATE_UPDATE", voiceStateUpdateEventData{
+		GuildID:   guildID,
+		UserID:    userID,
+		ChannelID: channelID,
+		State:     stPayload,
+	})
+}
+
+// PublishVoiceSpeaking broadcasts VOICE_SPEAKING onto guild:{guildID}.
+func (p *EventPublisher) PublishVoiceSpeaking(ctx context.Context, guildID, channelID, userID uuid.UUID, speaking bool) {
+	p.publish(ctx, guildID, "VOICE_SPEAKING", voiceSpeakingEventData{
+		GuildID:   guildID,
+		ChannelID: channelID,
+		UserID:    userID,
+		Speaking:  speaking,
+	})
+}
+
+// PublishVoiceSignal relays VOICE_SIGNAL onto the target peer's user:{userID} channel.
+func (p *EventPublisher) PublishVoiceSignal(ctx context.Context, signal domain.VoiceSignal) {
+	p.publishToUsers(ctx, []uuid.UUID{signal.ToUserID}, "VOICE_SIGNAL", signal)
 }
 
 func toChannelEventData(guildID uuid.UUID, ch domain.Channel) channelEventData {

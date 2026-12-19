@@ -810,3 +810,132 @@ func BenchmarkFanout(b *testing.B) {
 		})
 	}
 }
+
+type stubVoiceCoordinator struct {
+	mu           sync.Mutex
+	joinUserID   uuid.UUID
+	joinSessID   uuid.UUID
+	joinChanID   uuid.UUID
+	signalSize   int
+	heartbeats   int
+	disconnects  int
+}
+
+func (c *stubVoiceCoordinator) JoinChannel(_ context.Context, userID, sessionID, channelID uuid.UUID, selfMute, selfDeaf bool) (*domain.VoiceJoinResult, error) {
+	c.mu.Lock()
+	c.joinUserID = userID
+	c.joinSessID = sessionID
+	c.joinChanID = channelID
+	c.mu.Unlock()
+	return &domain.VoiceJoinResult{
+		GuildID:   uuid.New(),
+		ChannelID: channelID,
+		SessionID: sessionID,
+		SelfState: domain.VoiceState{
+			ChannelID: channelID,
+			UserID:    userID,
+			SessionID: sessionID,
+			SelfMute:  selfMute,
+			SelfDeaf:  selfDeaf,
+		},
+		Participants: []domain.VoiceState{},
+		ICEServers:   []domain.ICEServer{{URLs: []string{"stun:stun.l.google.com:19302"}}},
+	}, nil
+}
+
+func (c *stubVoiceCoordinator) LeaveChannel(context.Context, uuid.UUID, uuid.UUID) error { return nil }
+func (c *stubVoiceCoordinator) UpdateState(context.Context, uuid.UUID, uuid.UUID, bool, bool) error {
+	return nil
+}
+func (c *stubVoiceCoordinator) HandleSpeaking(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, bool) error {
+	return nil
+}
+func (c *stubVoiceCoordinator) RelaySignal(_ context.Context, _, _, _, _ uuid.UUID, _ string, sdp *string, _ json.RawMessage) error {
+	c.mu.Lock()
+	if sdp != nil {
+		c.signalSize = len(*sdp)
+	}
+	c.mu.Unlock()
+	return nil
+}
+func (c *stubVoiceCoordinator) HandleHeartbeat(context.Context, uuid.UUID, uuid.UUID) {
+	c.mu.Lock()
+	c.heartbeats++
+	c.mu.Unlock()
+}
+func (c *stubVoiceCoordinator) HandleSessionDisconnect(context.Context, uuid.UUID, uuid.UUID) {
+	c.mu.Lock()
+	c.disconnects++
+	c.mu.Unlock()
+}
+
+func TestHub_VoiceHooksAndLargeFrameCeiling(t *testing.T) {
+	t.Cleanup(func() { goleak.VerifyNone(t) })
+
+	hub, tickets, guilds, ts, _ := startTestGatewayServer(t, []string{"http://localhost:5173"})
+	coord := &stubVoiceCoordinator{}
+	BindVoiceHooks(hub, coord, logger.NewWithWriter(io.Discard, "error"))
+
+	userID, _ := idgen.NewUUIDv7()
+	guildID, _ := idgen.NewUUIDv7()
+	channelID, _ := idgen.NewUUIDv7()
+	peerID, _ := idgen.NewUUIDv7()
+	guilds.SetGuilds(userID, []domain.Guild{{ID: guildID, Name: "Voice Gateway Guild", OwnerID: userID}})
+
+	tickets.Add("ticket-voice-hub", userID)
+	conn := dialTestWS(t, ts.URL, "ticket-voice-hub", "http://localhost:5173")
+	defer func() { _ = conn.Close() }()
+
+	readyFrame := readFrame(t, conn)
+	require.Equal(t, EventReady, readyFrame.T)
+	var ready ReadyPayload
+	require.NoError(t, json.Unmarshal(readyFrame.D, &ready))
+	assert.Equal(t, userID, ready.UserID)
+	assert.NotEqual(t, uuid.Nil, ready.SessionID)
+
+	// Send VOICE_JOIN and assert VOICE_JOINED comes back with same sessionId.
+	require.NoError(t, conn.WriteJSON(map[string]any{
+		"t": EventVoiceJoin,
+		"d": map[string]any{
+			"channelId": channelID,
+			"selfMute":  true,
+		},
+	}))
+	joinedFrame := readFrame(t, conn)
+	require.Equal(t, EventVoiceJoined, joinedFrame.T)
+	var joined domain.VoiceJoinResult
+	require.NoError(t, json.Unmarshal(joinedFrame.D, &joined))
+	assert.Equal(t, channelID, joined.ChannelID)
+	assert.Equal(t, ready.SessionID, joined.SessionID)
+
+	// Send a large (~24 KiB) WebRTC SDP offer frame exceeding the old 8 KiB cap.
+	largeSDP := strings.Repeat("a=rtpmap:111 opus/48000/2\r\n", 900)
+	require.Greater(t, len(largeSDP), 20000)
+	require.NoError(t, conn.WriteJSON(map[string]any{
+		"t": EventVoiceSignal,
+		"d": map[string]any{
+			"channelId":    channelID,
+			"targetUserId": peerID,
+			"type":         "offer",
+			"sdp":          largeSDP,
+		},
+	}))
+
+	require.NoError(t, conn.WriteJSON(map[string]any{"t": EventHeartbeat}))
+	ack := readFrame(t, conn)
+	require.Equal(t, EventHeartbeatAck, ack.T)
+
+	require.Eventually(t, func() bool {
+		coord.mu.Lock()
+		defer coord.mu.Unlock()
+		return coord.signalSize == len(largeSDP) && coord.heartbeats >= 1 && coord.joinSessID == ready.SessionID
+	}, 2*time.Second, 10*time.Millisecond)
+
+	require.NoError(t, conn.Close())
+	require.Eventually(t, func() bool {
+		coord.mu.Lock()
+		defer coord.mu.Unlock()
+		return coord.disconnects >= 1
+	}, 2*time.Second, 10*time.Millisecond)
+}
+

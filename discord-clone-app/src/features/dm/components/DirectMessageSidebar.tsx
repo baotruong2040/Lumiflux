@@ -2,6 +2,7 @@ import type { DMChannel, User } from '../../../core/api'
 import { isTauriRuntime } from '../../../core/platform'
 import { useThemeStore } from '../../../theme/themeStore'
 import { Avatar } from '../../workspace/components/Avatar'
+import { VoiceConnectionBar } from '../../voice/components/VoiceConnectionBar'
 import {
   AlertCircleIcon,
   CloseIcon,
@@ -24,6 +25,7 @@ export interface DirectMessageSidebarProps {
   onSelectDm: (channelId: string) => void
   onOpenStartDm: () => void
   onOpenSettings: () => void
+  onOpenVoiceStage: (guildId: string, channelId: string) => void
   onLogout: () => void
   onCloseMobileNav?: () => void
 }
@@ -39,6 +41,7 @@ export function DirectMessageSidebar({
   onSelectDm,
   onOpenStartDm,
   onOpenSettings,
+  onOpenVoiceStage,
   onLogout,
   onCloseMobileNav,
 }: DirectMessageSidebarProps) {
@@ -150,6 +153,8 @@ export function DirectMessageSidebar({
           </ul>
         )}
       </div>
+
+      <VoiceConnectionBar onOpenVoiceStage={onOpenVoiceStage} />
 
       <footer className="ws-user-panel">
         <div className="ws-user-meta">

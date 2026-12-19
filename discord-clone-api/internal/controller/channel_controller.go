@@ -64,6 +64,7 @@ func (ctrl *ChannelController) Create(c *gin.Context) {
 
 	ch, err := ctrl.channels.CreateChannel(c.Request.Context(), userID, guildID, service.CreateChannelInput{
 		Name:  req.Name,
+		Type:  req.Type,
 		Topic: req.Topic,
 	})
 	if err != nil {

@@ -11,6 +11,7 @@ import type { ChatMessage } from '../../chat/types'
 import { formatTypingText, useTypingStore } from '../../realtime/typingStore'
 import type { TypingEntry } from '../../realtime/typingStore'
 import { Avatar } from './Avatar'
+import { VoiceStageView } from '../../voice/components/VoiceStageView'
 import {
   AlertCircleIcon,
   CloseIcon,
@@ -23,6 +24,7 @@ import {
   SearchIcon,
   UserPlusIcon,
   UsersIcon,
+  Volume2Icon,
 } from './Icons'
 
 const EMPTY_TYPING_ENTRIES: TypingEntry[] = []
@@ -121,6 +123,7 @@ export function ChatArea({
   const canManageChannels = role === 'owner' || role === 'admin'
   const isOwner = role === 'owner'
   const activeChannelId = activeChannel?.id ?? null
+  const isVoiceChannel = !isDmMode && activeChannel?.type === 1
   const [replyState, setReplyState] = useState<{
     channelId: string
     message: ChatMessage
@@ -194,7 +197,7 @@ export function ChatArea({
     }
   }
 
-  const chat = useChannelMessages(activeChannelId, currentUser)
+  const chat = useChannelMessages(isVoiceChannel ? null : activeChannelId, currentUser)
   const typingEntries = useTypingStore((s) =>
     activeChannelId ? (s.byChannel[activeChannelId] ?? EMPTY_TYPING_ENTRIES) : EMPTY_TYPING_ENTRIES,
   )
@@ -585,6 +588,8 @@ export function ChatArea({
                 @
               </span>
             )
+          ) : isVoiceChannel ? (
+            <Volume2Icon className="ws-chat-header-hash" width={18} height={18} />
           ) : (
             <HashIcon className="ws-chat-header-hash" />
           )}
@@ -662,7 +667,13 @@ export function ChatArea({
       <div className="ws-chat-body-split">
         <section
           className="ws-chat-content"
-          aria-label={isDmMode ? 'Khung nội dung tin nhắn trực tiếp' : 'Khung nội dung kênh'}
+          aria-label={
+            isDmMode
+              ? 'Khung nội dung tin nhắn trực tiếp'
+              : isVoiceChannel
+                ? 'Khung phòng thoại'
+                : 'Khung nội dung kênh'
+          }
         >
           {!activeChannel ? (
             <div className="ws-channel-placeholder">
@@ -683,6 +694,12 @@ export function ChatArea({
                 </button>
               )}
             </div>
+          ) : isVoiceChannel ? (
+            <VoiceStageView
+              channel={activeChannel}
+              guild={activeGuild}
+              currentUser={currentUser}
+            />
           ) : (
             <>
               <MessageList

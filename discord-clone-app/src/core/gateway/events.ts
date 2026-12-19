@@ -21,6 +21,7 @@ export const readyFrameSchema = z.object({
   t: z.literal('READY'),
   d: z.object({
     userId: z.string(),
+    sessionId: z.string().optional(),
     guildIds: z.array(z.string()),
     heartbeatIntervalMs: z.number().int().positive(),
   }),
@@ -218,6 +219,80 @@ export const userTypingFrameSchema = z.object({
   }),
 })
 
+const iceServerSchema = z.object({
+  urls: z.array(z.string()),
+  username: z.string().optional(),
+  credential: z.string().optional(),
+})
+
+const voiceStateSchema = z.object({
+  guildId: z.string(),
+  channelId: z.string(),
+  userId: z.string(),
+  sessionId: z.string(),
+  username: z.string(),
+  displayName: z.string(),
+  avatarUrl: z.string().nullish().transform((v) => v ?? null),
+  selfMute: z.boolean(),
+  selfDeaf: z.boolean(),
+  joinedAt: z.string(),
+})
+
+export const voiceJoinedFrameSchema = z.object({
+  t: z.literal('VOICE_JOINED'),
+  d: z.object({
+    guildId: z.string(),
+    channelId: z.string(),
+    sessionId: z.string(),
+    selfState: voiceStateSchema,
+    participants: z.array(voiceStateSchema),
+    iceServers: z.array(iceServerSchema).default([]),
+  }),
+})
+
+export const voiceStateUpdateFrameSchema = z.object({
+  t: z.literal('VOICE_STATE_UPDATE'),
+  d: z.object({
+    guildId: z.string(),
+    userId: z.string(),
+    channelId: z.string().nullish().transform((v) => v ?? null),
+    state: voiceStateSchema.nullish().transform((v) => v ?? null),
+  }),
+})
+
+export const voiceSpeakingFrameSchema = z.object({
+  t: z.literal('VOICE_SPEAKING'),
+  d: z.object({
+    guildId: z.string(),
+    channelId: z.string(),
+    userId: z.string(),
+    speaking: z.boolean(),
+  }),
+})
+
+export const voiceSignalFrameSchema = z.object({
+  t: z.literal('VOICE_SIGNAL'),
+  d: z.object({
+    guildId: z.string(),
+    channelId: z.string(),
+    fromUserId: z.string(),
+    fromSessionId: z.string().optional(),
+    toUserId: z.string(),
+    toSessionId: z.string().optional(),
+    type: z.enum(['offer', 'answer', 'candidate']),
+    sdp: z.string().optional(),
+    candidate: z
+      .object({
+        candidate: z.string().optional(),
+        sdpMid: z.string().nullish(),
+        sdpMLineIndex: z.number().nullish(),
+        usernameFragment: z.string().nullish(),
+      })
+      .passthrough()
+      .optional(),
+  }),
+})
+
 export const gatewayEventSchema = z.discriminatedUnion('t', [
   readyFrameSchema,
   heartbeatAckFrameSchema,
@@ -238,6 +313,10 @@ export const gatewayEventSchema = z.discriminatedUnion('t', [
   userUpdateFrameSchema,
   presenceUpdateFrameSchema,
   userTypingFrameSchema,
+  voiceJoinedFrameSchema,
+  voiceStateUpdateFrameSchema,
+  voiceSpeakingFrameSchema,
+  voiceSignalFrameSchema,
 ])
 
 export type GatewayEvent = z.infer<typeof gatewayEventSchema>
@@ -245,6 +324,20 @@ export type GatewayEvent = z.infer<typeof gatewayEventSchema>
 export type GatewayOutboundFrame =
   | { t: 'HEARTBEAT' }
   | { t: 'TYPING_START'; d: { channelId: string } }
+  | { t: 'VOICE_JOIN'; d: { channelId: string; selfMute: boolean; selfDeaf: boolean } }
+  | { t: 'VOICE_LEAVE' }
+  | { t: 'VOICE_STATE'; d: { selfMute: boolean; selfDeaf: boolean } }
+  | { t: 'VOICE_SPEAKING'; d: { channelId: string; speaking: boolean } }
+  | {
+      t: 'VOICE_SIGNAL'
+      d: {
+        channelId: string
+        targetUserId: string
+        type: 'offer' | 'answer' | 'candidate'
+        sdp?: string
+        candidate?: RTCIceCandidateInit
+      }
+    }
 
 export function parseGatewayFrame(raw: string): GatewayEvent | null {
   let parsed: unknown
