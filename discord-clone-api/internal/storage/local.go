@@ -109,10 +109,13 @@ func (s *LocalStore) resolveKey(key string) (string, error) {
 		return "", fmt.Errorf("storage key cannot be empty")
 	}
 	slashKey := strings.ReplaceAll(trimmed, "\\", "/")
-	if strings.HasPrefix(slashKey, "/") {
+	if strings.HasPrefix(slashKey, "/") || (len(slashKey) >= 2 && slashKey[1] == ':') {
 		return "", fmt.Errorf("invalid storage key: absolute path disallowed")
 	}
 	cleaned := filepath.Clean(filepath.FromSlash(slashKey))
+	if filepath.IsAbs(cleaned) || filepath.VolumeName(cleaned) != "" {
+		return "", fmt.Errorf("invalid storage key: absolute path disallowed")
+	}
 	if cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, ".."+string(filepath.Separator)) {
 		return "", fmt.Errorf("invalid storage key: path traversal disallowed")
 	}
