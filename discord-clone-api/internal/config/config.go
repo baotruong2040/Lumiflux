@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -30,6 +31,7 @@ type Config struct {
 	RefreshTokenTTL    time.Duration
 	BcryptCost         int
 	CORSAllowedOrigins []string
+	TrustedProxies     []string
 	LoginRateLimit     int
 	LoginRateWindow    time.Duration
 	MessageRateLimit    int
@@ -150,6 +152,7 @@ func Load() (*Config, error) {
 		RefreshTokenTTL:      refreshTTL,
 		BcryptCost:           bcryptCost,
 		CORSAllowedOrigins:   getEnvCSV("CORS_ALLOWED_ORIGINS", []string{"http://localhost:5173", "http://127.0.0.1:5173", "tauri://localhost", "http://tauri.localhost", "https://tauri.localhost"}),
+		TrustedProxies:       getEnvCSV("TRUSTED_PROXIES", nil),
 		LoginRateLimit:       loginRateLimit,
 		LoginRateWindow:      loginRateWindow,
 		MessageRateLimit:     messageRateLimit,
@@ -208,6 +211,11 @@ func (c *Config) validate() error {
 	}
 	if c.BcryptCost < bcrypt.MinCost || c.BcryptCost > bcrypt.MaxCost {
 		return fmt.Errorf("BCRYPT_COST must be between %d and %d", bcrypt.MinCost, bcrypt.MaxCost)
+	}
+	for _, entry := range c.TrustedProxies {
+		if _, _, err := net.ParseCIDR(entry); err != nil && net.ParseIP(entry) == nil {
+			return fmt.Errorf("TRUSTED_PROXIES contains invalid entry %q", entry)
+		}
 	}
 	if c.LoginRateLimit <= 0 {
 		return errors.New("LOGIN_RATE_LIMIT must be positive")

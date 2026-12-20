@@ -44,7 +44,13 @@ func New(deps Dependencies) *gin.Engine {
 	}
 
 	r := gin.New()
-	_ = r.SetTrustedProxies(nil)
+	var trustedProxies []string
+	if len(deps.Config.TrustedProxies) > 0 {
+		trustedProxies = deps.Config.TrustedProxies
+	}
+	if err := r.SetTrustedProxies(trustedProxies); err != nil {
+		deps.Logger.Error("invalid trusted proxies", "err", err)
+	}
 
 	r.Use(
 		middleware.RequestID(deps.Logger),

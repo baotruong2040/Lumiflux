@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -875,6 +876,10 @@ func newTestRouter(pgErr, redisErr error) (*gin.Engine, *jwtutil.Manager) {
 }
 
 func newTestRouterWithCleanup(t *testing.T, pgErr, redisErr error) (*gin.Engine, *jwtutil.Manager) {
+	return newTestRouterWithConfig(t, pgErr, redisErr, nil)
+}
+
+func newTestRouterWithConfig(t *testing.T, pgErr, redisErr error, mutate func(*config.Config)) (*gin.Engine, *jwtutil.Manager) {
 	cfg := &config.Config{
 		AppEnv:              "test",
 		Port:                "8080",
@@ -890,6 +895,9 @@ func newTestRouterWithCleanup(t *testing.T, pgErr, redisErr error) (*gin.Engine,
 		MessageRateWindow:   10 * time.Second,
 		WSTicketTTL:         30 * time.Second,
 		WSHeartbeatInterval: 25 * time.Second,
+	}
+	if mutate != nil {
+		mutate(cfg)
 	}
 
 	log := logger.NewWithWriter(io.Discard, "error")
@@ -1174,6 +1182,47 @@ func TestRouter_AuthFlowAndRateLimit(t *testing.T) {
 	var rlErr controller.ErrorResponse
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &rlErr))
 	assert.Equal(t, "RATE_LIMITED", rlErr.Error.Code)
+}
+
+func TestRouter_LoginRateLimit_UsesForwardedIPFromTrustedProxy(t *testing.T) {
+	r, _ := newTestRouterWithConfig(t, nil, nil, func(cfg *config.Config) {
+		cfg.TrustedProxies = []string{"198.51.100.0/24"}
+	})
+
+	payload := dto.LoginRequest{Login: "nobody", Password: "wrong"}
+	for i := range 10 {
+		rec := doJSONRequest(t, r, http.MethodPost, "/api/v1/auth/login", payload, map[string]string{
+			"X-Forwarded-For": "203.0.113.1",
+		})
+		assert.NotEqual(t, http.StatusTooManyRequests, rec.Code, "attempt %d should not be rate limited", i+1)
+	}
+
+	rec := doJSONRequest(t, r, http.MethodPost, "/api/v1/auth/login", payload, map[string]string{
+		"X-Forwarded-For": "203.0.113.1",
+	})
+	assert.Equal(t, http.StatusTooManyRequests, rec.Code)
+
+	recOther := doJSONRequest(t, r, http.MethodPost, "/api/v1/auth/login", payload, map[string]string{
+		"X-Forwarded-For": "203.0.113.2",
+	})
+	assert.NotEqual(t, http.StatusTooManyRequests, recOther.Code)
+}
+
+func TestRouter_LoginRateLimit_IgnoresForwardedIPFromUntrustedPeer(t *testing.T) {
+	r, _ := newTestRouter(nil, nil)
+
+	payload := dto.LoginRequest{Login: "nobody", Password: "wrong"}
+	for i := 1; i <= 10; i++ {
+		rec := doJSONRequest(t, r, http.MethodPost, "/api/v1/auth/login", payload, map[string]string{
+			"X-Forwarded-For": fmt.Sprintf("203.0.113.%d", i),
+		})
+		assert.NotEqual(t, http.StatusTooManyRequests, rec.Code, "attempt %d should not be rate limited", i)
+	}
+
+	rec := doJSONRequest(t, r, http.MethodPost, "/api/v1/auth/login", payload, map[string]string{
+		"X-Forwarded-For": "203.0.113.11",
+	})
+	assert.Equal(t, http.StatusTooManyRequests, rec.Code)
 }
 
 func TestRouter_GuildAndInviteRoutes(t *testing.T) {

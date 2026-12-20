@@ -100,3 +100,32 @@ func TestLoad_ValidationErrors(t *testing.T) {
 		require.Error(t, err)
 	})
 }
+
+func TestLoad_TrustedProxies(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Chdir(tmpDir)
+
+	if orig, existed := os.LookupEnv("TRUSTED_PROXIES"); existed {
+		require.NoError(t, os.Unsetenv("TRUSTED_PROXIES"))
+		t.Cleanup(func() { _ = os.Setenv("TRUSTED_PROXIES", orig) })
+	}
+
+	cfg, err := Load()
+	require.NoError(t, err)
+	assert.Empty(t, cfg.TrustedProxies)
+
+	t.Setenv("TRUSTED_PROXIES", "172.28.0.0/16, 10.0.0.1")
+	cfg, err = Load()
+	require.NoError(t, err)
+	assert.Equal(t, []string{"172.28.0.0/16", "10.0.0.1"}, cfg.TrustedProxies)
+}
+
+func TestLoad_TrustedProxiesInvalid(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Chdir(tmpDir)
+
+	t.Setenv("TRUSTED_PROXIES", "172.28.0.0/16,not-an-ip")
+	_, err := Load()
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "TRUSTED_PROXIES")
+}
