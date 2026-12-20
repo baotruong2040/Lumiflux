@@ -1,9 +1,12 @@
+import { playSoundCue } from './soundEffects'
+
 export type NotificationPermissionState = 'granted' | 'denied' | 'default' | 'unsupported'
 
 export interface DesktopNotificationPayload {
   title: string
   body: string
   tag?: string
+  sound?: boolean
 }
 
 export interface NotificationFilterInput {
@@ -139,6 +142,7 @@ export async function sendDesktopNotification(
   const title = payload.title.trim()
   const body = payload.body.trim()
   if (!title) return false
+  const shouldPlaySound = payload.sound !== false
 
   const invoke = getTauriInvoke()
   if (invoke) {
@@ -147,12 +151,27 @@ export async function sendDesktopNotification(
       if (granted !== true) {
         return false
       }
-      await invoke('plugin:notification|notify', {
-        options: {
+      let dispatched = false
+      try {
+        await invoke('show_native_notification', {
           title,
           body,
-        },
-      })
+          sound: shouldPlaySound,
+        })
+        dispatched = true
+      } catch {
+        // Fall back to plugin command when running under legacy/mocked hosts.
+      }
+      if (!dispatched) {
+        const options: Record<string, string> = { title, body }
+        if (shouldPlaySound) {
+          options.sound = 'Default'
+        }
+        await invoke('plugin:notification|notify', { options })
+      }
+      if (shouldPlaySound) {
+        playSoundCue('message_notification')
+      }
       return true
     } catch {
       // Fall back to Web Notification API below if available.
@@ -165,6 +184,9 @@ export async function sendDesktopNotification(
         body,
         tag: payload.tag,
       })
+      if (shouldPlaySound) {
+        playSoundCue('message_notification')
+      }
       return true
     } catch {
       return false

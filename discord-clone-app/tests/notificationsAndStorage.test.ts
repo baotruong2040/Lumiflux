@@ -3,11 +3,15 @@ import test from 'node:test'
 import {
   createMemoryStorageAdapter,
   createSecureTokenStorage,
+  getCloseToTrayPreference,
   getNotificationPermission,
   requestNotificationPermission,
   sendDesktopNotification,
+  setCloseToTrayPreference,
+  setSoundCueListener,
   shouldNotifyForMessage,
 } from '../src/core/platform/index.ts'
+import type { SoundCue } from '../src/core/platform/index.ts'
 import { useNotificationStore } from '../src/features/notifications/notificationStore.ts'
 
 test('shouldNotifyForMessage enforces enabled, visibility, self, and dmOnly rules', () => {
@@ -125,19 +129,27 @@ test('shouldNotifyForMessage enforces enabled, visibility, self, and dmOnly rule
   )
 })
 
-test('useNotificationStore updates enabled and dmOnly preferences cleanly', () => {
+test('useNotificationStore updates enabled, dmOnly, soundEnabled, and voiceSoundsEnabled cleanly', () => {
   useNotificationStore.getState().reset()
   assert.equal(useNotificationStore.getState().enabled, false)
   assert.equal(useNotificationStore.getState().dmOnly, false)
+  assert.equal(useNotificationStore.getState().soundEnabled, true)
+  assert.equal(useNotificationStore.getState().voiceSoundsEnabled, true)
 
   useNotificationStore.getState().setEnabled(true)
   useNotificationStore.getState().setDmOnly(true)
+  useNotificationStore.getState().setSoundEnabled(false)
+  useNotificationStore.getState().setVoiceSoundsEnabled(false)
   assert.equal(useNotificationStore.getState().enabled, true)
   assert.equal(useNotificationStore.getState().dmOnly, true)
+  assert.equal(useNotificationStore.getState().soundEnabled, false)
+  assert.equal(useNotificationStore.getState().voiceSoundsEnabled, false)
 
   useNotificationStore.getState().reset()
   assert.equal(useNotificationStore.getState().enabled, false)
   assert.equal(useNotificationStore.getState().dmOnly, false)
+  assert.equal(useNotificationStore.getState().soundEnabled, true)
+  assert.equal(useNotificationStore.getState().voiceSoundsEnabled, true)
 })
 
 test('createSecureTokenStorage uses Tauri plugin:store IPC when present and migrates legacy tokens', async () => {
@@ -197,9 +209,13 @@ test('createSecureTokenStorage uses Tauri plugin:store IPC when present and migr
   }
 })
 
-test('desktop notification IPC invokes Tauri plugin:notification commands when granted', async () => {
+test('desktop notification IPC invokes show_native_notification and falls back to plugin:notification', async () => {
   let permissionState = 'prompt'
+  const nativeCalls: Array<Record<string, unknown>> = []
   const notified: Array<Record<string, unknown>> = []
+  const cues: SoundCue[] = []
+  let supportNativeCmd = true
+  setSoundCueListener((cue) => cues.push(cue))
 
   const prevWindow = (globalThis as unknown as { window?: unknown }).window
   ;(globalThis as unknown as { window: Record<string, unknown> }).window = {
@@ -211,6 +227,13 @@ test('desktop notification IPC invokes Tauri plugin:notification commands when g
         if (cmd === 'plugin:notification|request_permission') {
           permissionState = 'granted'
           return 'granted'
+        }
+        if (cmd === 'show_native_notification') {
+          if (!supportNativeCmd) {
+            throw new Error('command not found')
+          }
+          nativeCalls.push(args)
+          return null
         }
         if (cmd === 'plugin:notification|notify') {
           notified.push((args.options as Record<string, unknown>) ?? {})
@@ -233,7 +256,65 @@ test('desktop notification IPC invokes Tauri plugin:notification commands when g
       await sendDesktopNotification({ title: 'Tin nhắn mới', body: 'Xin chào từ Lumiflux' }),
       true,
     )
-    assert.deepEqual(notified, [{ title: 'Tin nhắn mới', body: 'Xin chào từ Lumiflux' }])
+    assert.equal(
+      await sendDesktopNotification({
+        title: 'Tin nhắn im lặng',
+        body: 'Không phát âm',
+        sound: false,
+      }),
+      true,
+    )
+    assert.deepEqual(nativeCalls, [
+      { title: 'Tin nhắn mới', body: 'Xin chào từ Lumiflux', sound: true },
+      { title: 'Tin nhắn im lặng', body: 'Không phát âm', sound: false },
+    ])
+    assert.deepEqual(notified, [])
+
+    supportNativeCmd = false
+    assert.equal(
+      await sendDesktopNotification({ title: 'Fallback', body: 'Legacy plugin path' }),
+      true,
+    )
+    assert.deepEqual(notified, [
+      { title: 'Fallback', body: 'Legacy plugin path', sound: 'Default' },
+    ])
+    assert.deepEqual(cues, ['message_notification', 'message_notification'])
+  } finally {
+    setSoundCueListener(null)
+    if (prevWindow === undefined) {
+      delete (globalThis as unknown as { window?: unknown }).window
+    } else {
+      ;(globalThis as unknown as { window?: unknown }).window = prevWindow
+    }
+  }
+})
+
+test('desktop close-to-tray IPC reads and persists preference via Tauri commands', async () => {
+  let stored = true
+  const calls: Array<{ cmd: string; args?: Record<string, unknown> }> = []
+  const prevWindow = (globalThis as unknown as { window?: unknown }).window
+  ;(globalThis as unknown as { window: Record<string, unknown> }).window = {
+    __TAURI_INTERNALS__: {
+      async invoke(cmd: string, args: Record<string, unknown> = {}) {
+        calls.push({ cmd, args })
+        if (cmd === 'get_close_to_tray') return stored
+        if (cmd === 'set_close_to_tray') {
+          stored = Boolean(args.enabled)
+          return null
+        }
+        throw new Error(`Unexpected cmd ${cmd}`)
+      },
+    },
+  }
+
+  try {
+    assert.equal(await getCloseToTrayPreference(), true)
+    assert.equal(await setCloseToTrayPreference(false), false)
+    assert.equal(await getCloseToTrayPreference(), false)
+    assert.deepEqual(
+      calls.map((c) => c.cmd),
+      ['get_close_to_tray', 'set_close_to_tray', 'get_close_to_tray'],
+    )
   } finally {
     if (prevWindow === undefined) {
       delete (globalThis as unknown as { window?: unknown }).window

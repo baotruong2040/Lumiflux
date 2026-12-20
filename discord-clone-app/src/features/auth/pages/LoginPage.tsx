@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import lumifluxLogo from '../../../assets/icon.png'
 import { useThemeStore } from '../../../theme/themeStore'
 import {
   AlertCircleIcon,
@@ -77,7 +78,13 @@ export function LoginPage() {
     <div className="auth-page">
       <header className="auth-topbar">
         <div className="auth-brand-mark">
-          <span className="auth-brand-beam" aria-hidden="true" />
+          <img
+            src={lumifluxLogo}
+            alt=""
+            className="auth-brand-logo"
+            width={28}
+            height={28}
+          />
           <span>Lumiflux</span>
         </div>
 

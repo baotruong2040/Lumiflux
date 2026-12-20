@@ -89,6 +89,7 @@ export function applyGatewayEventToCache(
           title: isDm ? `Tin nhắn riêng từ ${sender}` : `Tin nhắn mới từ ${sender}`,
           body,
           tag: `msg-${event.d.channelId}`,
+          sound: notifPrefs.soundEnabled,
         })
       }
       return

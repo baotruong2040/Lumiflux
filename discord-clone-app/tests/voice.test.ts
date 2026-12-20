@@ -3,6 +3,7 @@ import test from 'node:test'
 import { voiceApi } from '../src/core/api/index.ts'
 import type { GatewayOutboundFrame } from '../src/core/gateway/index.ts'
 import { parseGatewayFrame } from '../src/core/gateway/index.ts'
+import type { SoundCue } from '../src/core/platform/index.ts'
 import { isPolitePeer, VoiceManager } from '../src/features/voice/VoiceManager.ts'
 import { clampPeerVolume, useVoiceStore } from '../src/features/voice/voiceStore.ts'
 
@@ -516,5 +517,102 @@ test('voiceApi.listGuildVoiceStates uses /api/v1 prefix and returns states + ice
   } finally {
     globalThis.fetch = originalFetch
   }
+})
+
+test('VoiceManager plays distinct join/leave cues, skips reconnect/mute/deaf repeats', () => {
+  useVoiceStore.getState().clearAll()
+  const cues: SoundCue[] = []
+  const manager = new VoiceManager({
+    sendFrame: () => {},
+    createPeerConnection: () => new MockPeerConnection() as unknown as RTCPeerConnection,
+    getUserMedia: null,
+    enumerateDevices: null,
+    playSound: (cue) => cues.push(cue),
+  })
+
+  const selfState = {
+    guildId: 'g-sound',
+    channelId: 'vc-sound',
+    userId: 'u-self',
+    sessionId: 'sess-self',
+    username: 'self',
+    displayName: 'Self',
+    avatarUrl: null,
+    selfMute: false,
+    selfDeaf: false,
+    joinedAt: '2026-12-20T09:00:00Z',
+  }
+
+  // Initial join plays voice_join.
+  manager.handleVoiceJoined(
+    {
+      guildId: 'g-sound',
+      channelId: 'vc-sound',
+      sessionId: 'sess-self',
+      selfState,
+      participants: [],
+      iceServers: [],
+    },
+    'u-self',
+  )
+  assert.deepEqual(cues, ['voice_join'])
+
+  // Reconnecting to the same channel suppresses duplicate voice_join.
+  useVoiceStore.getState().setConnectionMeta({ connectionState: 'reconnecting' })
+  manager.handleVoiceJoined(
+    {
+      guildId: 'g-sound',
+      channelId: 'vc-sound',
+      sessionId: 'sess-self',
+      selfState,
+      participants: [],
+      iceServers: [],
+    },
+    'u-self',
+  )
+  assert.deepEqual(cues, ['voice_join'])
+
+  const peerState = {
+    guildId: 'g-sound',
+    channelId: 'vc-sound',
+    userId: 'u-peer',
+    sessionId: 'sess-peer',
+    username: 'peer',
+    displayName: 'Peer',
+    avatarUrl: null,
+    selfMute: false,
+    selfDeaf: false,
+    joinedAt: '2026-12-20T09:00:01Z',
+  }
+
+  // Remote peer joins -> voice_peer_join.
+  manager.handleVoiceStateUpdate('g-sound', 'u-peer', 'vc-sound', peerState, 'u-self')
+  assert.deepEqual(cues, ['voice_join', 'voice_peer_join'])
+
+  // Mute toggle on same channel -> no sound cue.
+  manager.handleVoiceStateUpdate(
+    'g-sound',
+    'u-peer',
+    'vc-sound',
+    { ...peerState, selfMute: true },
+    'u-self',
+  )
+  assert.deepEqual(cues, ['voice_join', 'voice_peer_join'])
+
+  // Remote peer leaves -> voice_peer_leave.
+  manager.handleVoiceStateUpdate('g-sound', 'u-peer', null, null, 'u-self')
+  assert.deepEqual(cues, ['voice_join', 'voice_peer_join', 'voice_peer_leave'])
+
+  // Self deafened suppresses peer join/leave cues.
+  useVoiceStore.getState().setConnectionMeta({ selfDeaf: true })
+  manager.handleVoiceStateUpdate('g-sound', 'u-peer', 'vc-sound', peerState, 'u-self')
+  manager.handleVoiceStateUpdate('g-sound', 'u-peer', null, null, 'u-self')
+  assert.deepEqual(cues, ['voice_join', 'voice_peer_join', 'voice_peer_leave'])
+
+  // Self leave plays voice_leave once.
+  manager.leave({ sendFrame: false })
+  manager.leave({ sendFrame: false })
+  assert.deepEqual(cues, ['voice_join', 'voice_peer_join', 'voice_peer_leave', 'voice_leave'])
+  useVoiceStore.getState().clearAll()
 })
 

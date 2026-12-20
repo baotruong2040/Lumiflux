@@ -3,9 +3,13 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { ChangeEvent, FormEvent, KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { authApi, validateAttachmentFile } from '../../../core/api'
 import {
+  getCloseToTrayPreference,
   getNotificationPermission,
+  isTauriRuntime,
+  playSoundCue,
   requestNotificationPermission,
   sendDesktopNotification,
+  setCloseToTrayPreference,
 } from '../../../core/platform'
 import type { NotificationPermissionState } from '../../../core/platform'
 import { shouldDisablePixelCursor } from '../../../cursor/cursorManifest'
@@ -85,11 +89,17 @@ function SettingsModalBody() {
 
   const notificationEnabled = useNotificationStore((s) => s.enabled)
   const dmOnly = useNotificationStore((s) => s.dmOnly)
+  const soundEnabled = useNotificationStore((s) => s.soundEnabled)
+  const voiceSoundsEnabled = useNotificationStore((s) => s.voiceSoundsEnabled)
   const setNotificationEnabled = useNotificationStore((s) => s.setEnabled)
   const setDmOnly = useNotificationStore((s) => s.setDmOnly)
+  const setSoundEnabled = useNotificationStore((s) => s.setSoundEnabled)
+  const setVoiceSoundsEnabled = useNotificationStore((s) => s.setVoiceSoundsEnabled)
 
   const [notifPermission, setNotifPermission] = useState<NotificationPermissionState>('default')
   const [notifStatus, setNotifStatus] = useState<string | null>(null)
+  const isDesktop = isTauriRuntime()
+  const [closeToTray, setCloseToTray] = useState(true)
 
   useEffect(() => {
     let cancelled = false
@@ -98,10 +108,17 @@ function SettingsModalBody() {
         setNotifPermission(perm)
       }
     })
+    if (isDesktop) {
+      void getCloseToTrayPreference().then((enabled) => {
+        if (!cancelled) {
+          setCloseToTray(enabled)
+        }
+      })
+    }
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [isDesktop])
 
   const isCoarsePointer = queryMedia('(pointer: coarse)')
   const prefersReducedMotion = queryMedia('(prefers-reduced-motion: reduce)')
@@ -352,12 +369,28 @@ function SettingsModalBody() {
       title: 'Lumiflux',
       body: 'Thông báo thử nghiệm đang hoạt động ổn định.',
       tag: 'lumiflux-test',
+      sound: soundEnabled,
     })
     if (sent) {
       setNotifStatus('Đã gửi thông báo thử nghiệm.')
+    } else if (soundEnabled) {
+      playSoundCue('message_notification')
+      setNotifStatus('Đã phát âm báo thử nghiệm (chưa có quyền thông báo hệ thống).')
     } else {
       setNotifStatus('Chưa thể gửi thông báo thử vì chưa có quyền hoặc thiếu hỗ trợ hệ thống.')
     }
+  }
+
+  async function handleToggleCloseToTray() {
+    const next = !closeToTray
+    setCloseToTray(next)
+    const persisted = await setCloseToTrayPreference(next)
+    setCloseToTray(persisted)
+    setNotifStatus(
+      persisted
+        ? 'Khi bấm dấu X, Lumiflux sẽ thu gọn chạy nền dưới khay hệ thống.'
+        : 'Khi bấm dấu X, Lumiflux sẽ thoát hoàn toàn.',
+    )
   }
 
   return (
@@ -796,6 +829,66 @@ function SettingsModalBody() {
                 <span className="ws-switch-thumb" aria-hidden="true" />
               </button>
             </div>
+
+            <div className="ws-switch-row">
+              <div className="ws-switch-copy">
+                <span className="ws-switch-title">Âm thanh thông báo tin nhắn</span>
+                <span className="ws-settings-desc">
+                  Phát âm báo ngắn khi nhận tin nhắn mới trên cả Web và Desktop.
+                </span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={soundEnabled}
+                aria-label="Âm thanh thông báo tin nhắn"
+                className="ws-switch-btn"
+                onClick={() => setSoundEnabled(!soundEnabled)}
+              >
+                <span className="ws-switch-thumb" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="ws-switch-row">
+              <div className="ws-switch-copy">
+                <span className="ws-switch-title">Âm thanh tham gia / rời kênh đàm thoại</span>
+                <span className="ws-settings-desc">
+                  Phát tín hiệu riêng khi bạn hoặc thành viên khác vào/rời kênh thoại (tự tắt khi
+                  bật tắt tiếng tai nghe).
+                </span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={voiceSoundsEnabled}
+                aria-label="Âm thanh tham gia / rời kênh đàm thoại"
+                className="ws-switch-btn"
+                onClick={() => setVoiceSoundsEnabled(!voiceSoundsEnabled)}
+              >
+                <span className="ws-switch-thumb" aria-hidden="true" />
+              </button>
+            </div>
+
+            {isDesktop && (
+              <div className="ws-switch-row">
+                <div className="ws-switch-copy">
+                  <span className="ws-switch-title">Chạy nền dưới khay hệ thống khi bấm dấu X</span>
+                  <span className="ws-settings-desc">
+                    Thu gọn cửa sổ xuống khay hệ thống để tiếp tục nhận thông báo và giữ kết nối.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={closeToTray}
+                  aria-label="Chạy nền dưới khay hệ thống khi bấm dấu X"
+                  className="ws-switch-btn"
+                  onClick={() => void handleToggleCloseToTray()}
+                >
+                  <span className="ws-switch-thumb" aria-hidden="true" />
+                </button>
+              </div>
+            )}
           </div>
 
           {notifStatus && (

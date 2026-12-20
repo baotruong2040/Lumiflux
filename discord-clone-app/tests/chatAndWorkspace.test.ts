@@ -9,6 +9,7 @@ import {
   patchMessageInPages,
   removeMessageFromPages,
   resolveOptimisticMessage,
+  shouldCancelLongPress,
   upsertIncomingMessage,
   upsertOptimisticMessage,
 } from '../src/features/chat/utils/messageHelpers.ts'
@@ -140,4 +141,11 @@ test('messageHelpers handle failure states, partial WS patches, deletion, and mu
     formatChatError(new ApiError(429, 'RATE_LIMITED', 'limit', 8)),
     /30 tin\/10 giây.*8 giây/,
   )
+})
+
+test('shouldCancelLongPress respects 10px movement threshold', () => {
+  assert.equal(shouldCancelLongPress(100, 100, 100, 100), false)
+  assert.equal(shouldCancelLongPress(100, 100, 106, 108), false)
+  assert.equal(shouldCancelLongPress(100, 100, 111, 100), true)
+  assert.equal(shouldCancelLongPress(100, 100, 100, 111), true)
 })

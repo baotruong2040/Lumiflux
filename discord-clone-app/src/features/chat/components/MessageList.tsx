@@ -1,5 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { CompositionEvent, KeyboardEvent, MouseEvent as ReactMouseEvent } from 'react'
+import type {
+  CompositionEvent,
+  KeyboardEvent,
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
+} from 'react'
 import { getAttachmentContentUrl } from '../../../core/api'
 import type { Channel, GuildRole, MessageAttachment, User } from '../../../core/api'
 import { Avatar } from '../../workspace/components/Avatar'
@@ -8,7 +13,6 @@ import {
   EditIcon,
   HashIcon,
   MessageCircleIcon,
-  MoreHorizontalIcon,
   RefreshIcon,
   ReplyIcon,
   SmileIcon,
@@ -16,7 +20,11 @@ import {
 } from '../../workspace/components/Icons'
 import { ConfirmActionModal } from '../../workspace/components/WorkspaceModals'
 import type { ChatMessage } from '../types'
-import { formatChatError, formatMessageTimestamp } from '../utils/messageHelpers'
+import {
+  formatChatError,
+  formatMessageTimestamp,
+  shouldCancelLongPress,
+} from '../utils/messageHelpers'
 import { ImageLightbox } from './ImageLightbox'
 import { MarkdownContent } from './MarkdownContent'
 
@@ -49,6 +57,21 @@ export interface MessageListProps {
 }
 
 const GROUP_WINDOW_MS = 5 * 60 * 1000
+const LONG_PRESS_DURATION_MS = 450
+
+function isCompactActionsViewport(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false
+  }
+  return window.matchMedia('(hover: none), (max-width: 719px)').matches
+}
+
+function hasTextSelection(): boolean {
+  if (typeof window === 'undefined' || typeof window.getSelection !== 'function') {
+    return false
+  }
+  return Boolean(window.getSelection()?.toString().trim())
+}
 
 function canGroupWithPrevious(prev: ChatMessage | undefined, curr: ChatMessage): boolean {
   if (!prev) return false
@@ -105,7 +128,9 @@ export function MessageList({
   const highlightTimerRef = useRef<number | null>(null)
   const pickerContainerRef = useRef<HTMLDivElement | null>(null)
   const mobileMenuContainerRef = useRef<HTMLDivElement | null>(null)
-  const mobileMenuTriggerRefs = useRef<Map<string, HTMLButtonElement | null>>(new Map())
+  const messageItemRefs = useRef<Map<string, HTMLLIElement | null>>(new Map())
+  const longPressTimerRef = useRef<number | null>(null)
+  const longPressOriginRef = useRef<{ x: number; y: number; messageId: string } | null>(null)
 
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editDraft, setEditDraft] = useState('')
@@ -121,6 +146,7 @@ export function MessageList({
     messageId: string
     placement: 'above' | 'below'
   } | null>(null)
+  const [pressingMessageId, setPressingMessageId] = useState<string | null>(null)
   const [reactionPendingKey, setReactionPendingKey] = useState<string | null>(null)
   const [reactionError, setReactionError] = useState<{
     messageId: string
@@ -134,10 +160,22 @@ export function MessageList({
   const canManageChannels = role === 'owner' || role === 'admin'
   const activeHighlightId = jumpedMessageId ?? highlightMessageId ?? null
 
+  function cancelLongPress() {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current)
+      longPressTimerRef.current = null
+    }
+    longPressOriginRef.current = null
+    setPressingMessageId(null)
+  }
+
   useEffect(() => {
     return () => {
       if (highlightTimerRef.current !== null) {
         window.clearTimeout(highlightTimerRef.current)
+      }
+      if (longPressTimerRef.current !== null) {
+        window.clearTimeout(longPressTimerRef.current)
       }
     }
   }, [])
@@ -182,7 +220,7 @@ export function MessageList({
         e.preventDefault()
         e.stopPropagation()
         setMobileMenuState(null)
-        mobileMenuTriggerRefs.current.get(activeMessageId)?.focus()
+        messageItemRefs.current.get(activeMessageId)?.focus()
       }
     }
     function onPointerDown(e: PointerEvent) {
@@ -204,21 +242,86 @@ export function MessageList({
     }
   }, [mobileMenuState])
 
-  function toggleMobileMenu(messageId: string, event: ReactMouseEvent<HTMLButtonElement>) {
-    const triggerEl = event.currentTarget
+  function openMobileMenuForRow(messageId: string, rowEl: HTMLElement) {
     setPickerState(null)
-    setMobileMenuState((prev) => {
-      if (prev?.messageId === messageId) return null
-      const rect = triggerEl.getBoundingClientRect()
-      const containerRect = scrollContainerRef.current?.getBoundingClientRect()
-      const bottomBoundary = containerRect
-        ? Math.min(window.innerHeight, containerRect.bottom)
-        : window.innerHeight
-      const topBoundary = containerRect ? Math.max(0, containerRect.top) : 0
-      const placement =
-        bottomBoundary - rect.bottom < 220 && rect.top - topBoundary > 200 ? 'above' : 'below'
-      return { messageId, placement }
-    })
+    const rect = rowEl.getBoundingClientRect()
+    const containerRect = scrollContainerRef.current?.getBoundingClientRect()
+    const bottomBoundary = containerRect
+      ? Math.min(window.innerHeight, containerRect.bottom)
+      : window.innerHeight
+    const topBoundary = containerRect ? Math.max(0, containerRect.top) : 0
+    const placement =
+      bottomBoundary - rect.bottom < 220 && rect.top - topBoundary > 200 ? 'above' : 'below'
+    setMobileMenuState({ messageId, placement })
+  }
+
+  function handleMessagePointerDown(
+    e: ReactPointerEvent<HTMLLIElement>,
+    messageId: string,
+    canOpenMenu: boolean,
+  ) {
+    cancelLongPress()
+    if (!canOpenMenu) return
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    if (!isCompactActionsViewport() && e.pointerType !== 'touch' && e.pointerType !== 'pen') {
+      return
+    }
+    const target = e.target
+    if (
+      target instanceof Element &&
+      target.closest(
+        'a, button, input, textarea, img, [role="button"], [role="menuitem"], .chat-mobile-actions-menu, .chat-emoji-popover',
+      )
+    ) {
+      return
+    }
+    const rowEl = e.currentTarget
+    longPressOriginRef.current = { x: e.clientX, y: e.clientY, messageId }
+    setPressingMessageId(messageId)
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTimerRef.current = null
+      longPressOriginRef.current = null
+      setPressingMessageId(null)
+      if (!hasTextSelection()) {
+        openMobileMenuForRow(messageId, rowEl)
+      }
+    }, LONG_PRESS_DURATION_MS)
+  }
+
+  function handleMessagePointerMove(e: ReactPointerEvent<HTMLLIElement>) {
+    const origin = longPressOriginRef.current
+    if (!origin) return
+    if (shouldCancelLongPress(origin.x, origin.y, e.clientX, e.clientY) || hasTextSelection()) {
+      cancelLongPress()
+    }
+  }
+
+  function handleMessageContextMenu(
+    e: ReactMouseEvent<HTMLLIElement>,
+    messageId: string,
+    canOpenMenu: boolean,
+  ) {
+    if (!canOpenMenu || !isCompactActionsViewport() || hasTextSelection()) return
+    const target = e.target
+    if (target instanceof Element && target.closest('a, input, textarea, img')) {
+      return
+    }
+    e.preventDefault()
+    cancelLongPress()
+    openMobileMenuForRow(messageId, e.currentTarget)
+  }
+
+  function handleMessageRowKeyDown(
+    e: KeyboardEvent<HTMLLIElement>,
+    messageId: string,
+    canOpenMenu: boolean,
+  ) {
+    if (!canOpenMenu) return
+    if (e.target !== e.currentTarget) return
+    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+      e.preventDefault()
+      openMobileMenuForRow(messageId, e.currentTarget)
+    }
   }
 
   function handleMobileMenuKeyDown(e: KeyboardEvent<HTMLDivElement>) {
@@ -354,6 +457,7 @@ export function MessageList({
   function handleScroll() {
     const el = scrollContainerRef.current
     if (!el) return
+    cancelLongPress()
 
     wasAtBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 64
     if (el.scrollTop <= 80) {
@@ -553,6 +657,8 @@ export function MessageList({
               const isEditingThis = editingId === msg.id
               const isPickerOpen = pickerState?.messageId === msg.id
               const isMobileMenuOpen = mobileMenuState?.messageId === msg.id
+              const isPressing = pressingMessageId === msg.id
+              const hasAnyAction = (canReact || canReply || canEdit || canDelete) && !isEditingThis
               const isGrouped = canGroupWithPrevious(messages[idx - 1], msg)
               const isHighlighted = activeHighlightId === msg.id
 
@@ -570,16 +676,33 @@ export function MessageList({
               return (
                 <li
                   key={msg.id}
+                  ref={(node) => {
+                    if (node) {
+                      messageItemRefs.current.set(msg.id, node)
+                    } else {
+                      messageItemRefs.current.delete(msg.id)
+                    }
+                  }}
                   data-message-id={msg.id}
+                  tabIndex={hasAnyAction ? 0 : undefined}
                   className={`chat-message-item ${
                     isGrouped ? 'chat-message-grouped' : ''
                   } ${isHighlighted ? 'chat-msg-highlight' : ''} ${
+                    isPressing ? 'chat-message-pressing' : ''
+                  } ${isMobileMenuOpen ? 'chat-message-menu-open' : ''} ${
                     msg.optimisticStatus === 'sending'
                       ? 'chat-message-pending'
                       : msg.optimisticStatus === 'failed'
                         ? 'chat-message-failed'
                         : ''
                   }`}
+                  onPointerDown={(e) => handleMessagePointerDown(e, msg.id, hasAnyAction)}
+                  onPointerMove={handleMessagePointerMove}
+                  onPointerUp={cancelLongPress}
+                  onPointerCancel={cancelLongPress}
+                  onPointerLeave={cancelLongPress}
+                  onContextMenu={(e) => handleMessageContextMenu(e, msg.id, hasAnyAction)}
+                  onKeyDown={(e) => handleMessageRowKeyDown(e, msg.id, hasAnyAction)}
                 >
                   {isGrouped ? (
                     <time className="chat-message-gutter-time" dateTime={msg.createdAt}>
@@ -860,99 +983,75 @@ export function MessageList({
                         )}
                       </div>
 
-                      <div
-                        className="chat-mobile-actions-anchor"
-                        ref={isMobileMenuOpen ? mobileMenuContainerRef : undefined}
-                      >
-                        <button
-                          ref={(node) => {
-                            if (node) {
-                              mobileMenuTriggerRefs.current.set(msg.id, node)
-                            } else {
-                              mobileMenuTriggerRefs.current.delete(msg.id)
-                            }
-                          }}
-                          type="button"
-                          className={`chat-mobile-actions-trigger ${
-                            isMobileMenuOpen ? 'chat-mobile-actions-trigger-open' : ''
+                      {isMobileMenuOpen && (
+                        <div
+                          ref={mobileMenuContainerRef}
+                          className={`chat-mobile-actions-menu ${
+                            mobileMenuState?.placement === 'above'
+                              ? 'chat-mobile-actions-menu-above'
+                              : ''
                           }`}
-                          onClick={(e) => toggleMobileMenu(msg.id, e)}
-                          aria-label="Tùy chọn tin nhắn"
-                          aria-haspopup="menu"
-                          aria-expanded={isMobileMenuOpen}
+                          role="menu"
+                          aria-label="Hành động tin nhắn"
+                          onKeyDown={handleMobileMenuKeyDown}
                         >
-                          <MoreHorizontalIcon width={18} height={18} />
-                        </button>
-
-                        {isMobileMenuOpen && (
-                          <div
-                            className={`chat-mobile-actions-menu ${
-                              mobileMenuState?.placement === 'above'
-                                ? 'chat-mobile-actions-menu-above'
-                                : ''
-                            }`}
-                            role="menu"
-                            aria-label="Hành động tin nhắn"
-                            onKeyDown={handleMobileMenuKeyDown}
-                          >
-                            {canReact && (
-                              <button
-                                type="button"
-                                role="menuitem"
-                                className="chat-mobile-menu-item"
-                                data-reaction-add-for={msg.id}
-                                onClick={(e) => toggleEmojiPicker(msg.id, e)}
-                              >
-                                <SmileIcon width={16} height={16} />
-                                <span>Thả biểu cảm</span>
-                              </button>
-                            )}
-                            {canReply && (
-                              <button
-                                type="button"
-                                role="menuitem"
-                                className="chat-mobile-menu-item"
-                                onClick={() => {
-                                  setMobileMenuState(null)
-                                  onReplyMessage?.(msg)
-                                  onFocusComposer?.()
-                                }}
-                              >
-                                <ReplyIcon width={16} height={16} />
-                                <span>Trả lời</span>
-                              </button>
-                            )}
-                            {canEdit && (
-                              <button
-                                type="button"
-                                role="menuitem"
-                                className="chat-mobile-menu-item"
-                                onClick={() => {
-                                  setMobileMenuState(null)
-                                  startEditing(msg)
-                                }}
-                              >
-                                <EditIcon width={16} height={16} />
-                                <span>Chỉnh sửa</span>
-                              </button>
-                            )}
-                            {canDelete && (
-                              <button
-                                type="button"
-                                role="menuitem"
-                                className="chat-mobile-menu-item chat-mobile-menu-item-danger"
-                                onClick={() => {
-                                  setMobileMenuState(null)
-                                  setDeleteTarget(msg)
-                                }}
-                              >
-                                <TrashIcon width={16} height={16} />
-                                <span>Xóa tin nhắn</span>
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </div>
+                          {canReact && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="chat-mobile-menu-item"
+                              data-reaction-add-for={msg.id}
+                              onClick={(e) => toggleEmojiPicker(msg.id, e)}
+                            >
+                              <SmileIcon width={16} height={16} />
+                              <span>Thả biểu cảm</span>
+                            </button>
+                          )}
+                          {canReply && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="chat-mobile-menu-item"
+                              onClick={() => {
+                                setMobileMenuState(null)
+                                onReplyMessage?.(msg)
+                                onFocusComposer?.()
+                              }}
+                            >
+                              <ReplyIcon width={16} height={16} />
+                              <span>Trả lời</span>
+                            </button>
+                          )}
+                          {canEdit && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="chat-mobile-menu-item"
+                              onClick={() => {
+                                setMobileMenuState(null)
+                                startEditing(msg)
+                              }}
+                            >
+                              <EditIcon width={16} height={16} />
+                              <span>Chỉnh sửa</span>
+                            </button>
+                          )}
+                          {canDelete && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="chat-mobile-menu-item chat-mobile-menu-item-danger"
+                              onClick={() => {
+                                setMobileMenuState(null)
+                                setDeleteTarget(msg)
+                              }}
+                            >
+                              <TrashIcon width={16} height={16} />
+                              <span>Xóa tin nhắn</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
 
                       {canReact && isPickerOpen && (
                         <div

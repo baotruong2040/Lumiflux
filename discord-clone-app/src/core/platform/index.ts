@@ -23,3 +23,9 @@ export type {
   NotificationFilterInput,
   NotificationPermissionState,
 } from './notifications'
+export { playSoundCue, setSoundCueListener } from './soundEffects'
+export type { SoundCue } from './soundEffects'
+export {
+  getCloseToTrayPreference,
+  setCloseToTrayPreference,
+} from './desktopWindow'

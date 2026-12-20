@@ -2,7 +2,7 @@
 
 Ngày ghi nhận: 2026-12-20
 
-Tài liệu này lưu lại các vấn đề phát hiện khi kiểm tra thực tế trên bản Web và Desktop (Tauri) cùng các tính năng cần phát triển ở vòng tiếp theo. **Trạng thái cập nhật ngày 2026-12-20: Toàn bộ lỗi, ghi chú hạ tầng và tính năng trong danh sách đã được giải quyết.**
+Tài liệu này lưu lại các vấn đề phát hiện khi kiểm tra thực tế trên bản Web và Desktop (Tauri) cùng các tính năng cần phát triển ở vòng tiếp theo. **Trạng thái cập nhật ngày 2026-12-20: Toàn bộ mục Vòng 1 và Vòng 2 (Bug 1-5, MinIO, Feature 1-5) đã được xử lý và kiểm thử.**
 
 ---
 
@@ -73,3 +73,54 @@ Tài liệu này lưu lại các vấn đề phát hiện khi kiểm tra thực 
 ### Lỗi bổ sung đã phát hiện & khắc phục trong kiểm tra toàn diện
 - Thay thế toàn bộ CSS token chưa định nghĩa `--accent-primary` bằng `--accent-beam` trong `ChatStyles.css`, `ImageLightbox.css`, `SearchMessagesModal.css`, `WorkspaceLayout.css`; bổ sung test tự động chặn token CSS chưa khai báo trong `tests/themeContrast.test.ts`.
 - Đồng bộ kiểm tra `isLight` cho theme tùy chỉnh nền sáng trên `LoginPage.tsx` và `RegisterPage.tsx`.
+
+---
+
+## 3. Vòng 2: Vấn đề & đề xuất mới (Ghi nhận 2026-12-20)
+
+Trạng thái: **Đã xử lý và kiểm thử ngày 2026-12-20**.
+
+### Lỗi cần khắc phục (Bugs mới)
+
+#### [ĐÃ XỬ LÝ] Bug 4: Thông báo trên app Tauri không có âm báo
+- **Hiện tượng**: App Desktop (Tauri) đã nhận và hiển thị thông báo toast, nhưng không phát ra âm thanh cảnh báo.
+- **File liên quan**:
+  - `discord-clone-app/src/core/platform/soundEffects.ts`
+  - `discord-clone-app/src/core/platform/notifications.ts` (`sendDesktopNotification`)
+  - `discord-clone-app/src/features/notifications/notificationStore.ts`
+  - `discord-clone-app/src/features/realtime/realtimeHandlers.ts`
+- **Kết quả xử lý**:
+  - Bổ sung bộ tổng hợp âm thanh Web Audio API nhẹ (`soundEffects.ts`) với âm báo dịu cho `message_notification`.
+  - Truyền `sound: 'Default'` vào `plugin:notification|notify` trên Tauri khi bật âm, đồng thời phát `playSoundCue('message_notification')` trên cả Web và Desktop.
+  - Thêm công tắc bật/tắt **Âm thanh thông báo tin nhắn** trong tab Cài đặt -> Thông báo (mặc định bật, lưu bền vững).
+
+#### [ĐÃ XỬ LÝ] Bug 5: Giao diện mobile / cửa sổ hẹp vẫn bị chèn ép bởi nút 3 chấm (`⋯`) trên tin nhắn gộp
+- **Hiện tượng**: Trên cửa sổ hẹp / mobile (đặc biệt với các tin nhắn gửi liên tiếp cùng người dùng, chiều cao dòng nhỏ), nút `⋯` góc phải (44x44px) chiếm chiều rộng bên phải và chồng lấn lên biên hàng tin nhắn khi hover/focus, gây chật và rối mắt.
+- **File liên quan**:
+  - `discord-clone-app/src/features/chat/components/MessageList.tsx`
+  - `discord-clone-app/src/features/chat/components/ChatStyles.css`
+  - `discord-clone-app/src/features/chat/utils/messageHelpers.ts` (`shouldCancelLongPress`)
+- **Kết quả xử lý**:
+  - Gỡ hoàn toàn nút `.chat-mobile-actions-trigger` (`⋯`) và bỏ `padding-right: 40px` trên mobile/cửa sổ hẹp để các dòng tin nhắn gộp thoáng toàn chiều ngang.
+  - Chuyển sang thao tác **nhấn giữ (`450ms`)** kèm tự hủy khi kéo/cuộn > `10px` hoặc bôi đen chữ; hỗ trợ song song chuột phải (`contextmenu`) và phím `ContextMenu`/`Shift+F10`; `Escape` đóng và trả focus.
+
+### Đề xuất phát triển (Feature Backlog mới)
+
+#### [ĐÃ XỬ LÝ] Feature 3: Đổi tên binary build thành `lumiflux.exe` và cập nhật logo bằng `icon.png`
+- **Mô tả**: Đổi tên file thực thi sau khi build Tauri Desktop thành `lumiflux.exe` và thay toàn bộ logo/icon ứng dụng bằng file `icon.png` mới.
+- **Kết quả xử lý**:
+  - Đổi `[package] name = "lumiflux"` trong `src-tauri/Cargo.toml` (giữ `app_lib` cho library target), build thành công `src-tauri/target/release/lumiflux.exe` (`10,846,720` bytes).
+  - Tạo lại toàn bộ icon trong `src-tauri/icons/*` từ `src/assets/icon.png` bằng `npx tauri icon`.
+  - Sao chép sang `public/icon.png`, cập nhật favicon trong `index.html`, và hiển thị logo `icon.png` (`28x28px`) trên `LoginPage.tsx` và `RegisterPage.tsx`.
+
+#### [ĐÃ XỬ LÝ] Feature 4: Chạy nền (System Tray) khi bấm dấu `X` trên Tauri Desktop (có tùy chỉnh trong Cài đặt)
+- **Mô tả**: Khi bấm nút đóng (`X`) cửa sổ ứng dụng Desktop, cho phép thu gọn xuống khay hệ thống (chạy nền để vẫn nhận thông báo / giữ kết nối), kèm công tắc bật/tắt trong Cài đặt (nếu tắt thì thoát hẳn).
+- **Kết quả xử lý**:
+  - Bật feature `tray-icon` trong `src-tauri/Cargo.toml`, thêm `TrayBehaviorState` (mặc định `true`, lưu bền vững trong `lumiflux-desktop-prefs.json` qua `tauri-plugin-store`), menu khay hệ thống (`Mở Lumiflux`, `Thoát hẳn`), click trái mở lại cửa sổ, chặn `WindowEvent::CloseRequested` để `hide()` khi đang bật.
+  - Thêm helper IPC `desktopWindow.ts` (`get_close_to_tray`, `set_close_to_tray`) và công tắc **Chạy nền dưới khay hệ thống khi bấm dấu X** trong tab Cài đặt -> Thông báo (chỉ hiển thị trên Desktop Tauri).
+
+#### [ĐÃ XỬ LÝ] Feature 5: Âm thanh khi tham gia / rời kênh đàm thoại (Voice Channel)
+- **Mô tả**: Phát âm thanh ngắn phân biệt rõ khi bản thân hoặc thành viên khác tham gia / rời kênh thoại đang kết nối.
+- **Kết quả xử lý**:
+  - Bổ sung 4 âm sắc riêng (`voice_join`, `voice_leave`, `voice_peer_join`, `voice_peer_leave`) trong `soundEffects.ts`.
+  - Tích hợp vào `VoiceManager.ts`: bỏ qua phát lặp khi reconnect cùng kênh, bỏ qua khi `VOICE_STATE_UPDATE` chỉ đổi mute/deaf, tự tắt âm peer khi đang bật `selfDeaf`, và thêm công tắc **Âm thanh tham gia / rời kênh đàm thoại** trong Cài đặt.

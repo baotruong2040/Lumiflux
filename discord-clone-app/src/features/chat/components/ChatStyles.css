@@ -448,37 +448,15 @@
   font-size: 11px;
 }
 
-.chat-mobile-actions-anchor {
-  display: none;
-  position: relative;
-  flex-shrink: 0;
-}
-
-.chat-mobile-actions-trigger {
-  min-width: 44px;
-  min-height: 44px;
-  padding: 6px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-xs);
-  background: transparent;
-  color: var(--text-secondary);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
-}
-
-.chat-mobile-actions-trigger:hover,
-.chat-mobile-actions-trigger-open {
+.chat-message-pressing,
+.chat-message-menu-open {
   background-color: var(--bg-modifier-active);
-  border-color: var(--border-strong);
-  color: var(--text-primary);
 }
 
 .chat-mobile-actions-menu {
   position: absolute;
   top: calc(100% + 4px);
-  right: 0;
+  right: 12px;
   z-index: 35;
   min-width: 176px;
   max-width: calc(100vw - 24px);
@@ -534,13 +512,12 @@
 
   .chat-message-item {
     gap: 10px;
-    padding: 8px 4px 8px 8px;
+    padding: 8px 8px;
   }
 
   .chat-message-body {
     flex: 1 1 auto;
     min-width: 0;
-    padding-right: 40px;
   }
 
   .chat-message-grouped {
@@ -550,14 +527,6 @@
 
   .chat-message-toolbar {
     display: none;
-  }
-
-  .chat-mobile-actions-anchor {
-    display: flex;
-    position: absolute;
-    top: 2px;
-    right: 2px;
-    z-index: 10;
   }
 
   .chat-emoji-popover-floating {
@@ -585,6 +554,12 @@
 
   .chat-composer-hint {
     display: none;
+  }
+}
+
+@media (hover: none) {
+  .chat-message-item {
+    -webkit-touch-callout: none;
   }
 }
 

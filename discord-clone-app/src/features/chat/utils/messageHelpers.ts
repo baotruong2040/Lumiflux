@@ -375,3 +375,15 @@ export function formatChatError(err: unknown): string {
   }
   return 'Không thể kết nối tới máy chủ.'
 }
+
+export function shouldCancelLongPress(
+  startX: number,
+  startY: number,
+  currentX: number,
+  currentY: number,
+  thresholdPx = 10,
+): boolean {
+  const dx = currentX - startX
+  const dy = currentY - startY
+  return dx * dx + dy * dy > thresholdPx * thresholdPx
+}

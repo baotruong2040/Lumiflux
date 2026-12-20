@@ -1,6 +1,9 @@
 import type { ICEServerConfig, VoiceJoinResult, VoiceSignalEvent, VoiceState } from '../../core/api'
 import { gatewayClient } from '../../core/gateway'
 import type { GatewayOutboundFrame } from '../../core/gateway'
+import { playSoundCue } from '../../core/platform'
+import type { SoundCue } from '../../core/platform'
+import { useNotificationStore } from '../notifications/notificationStore'
 import { clampPeerVolume, useVoiceStore } from './voiceStore'
 import type { VoiceInputDevice } from './voiceStore'
 
@@ -34,6 +37,7 @@ export interface VoiceManagerDeps {
   createPeerConnection?: (config: RTCConfiguration) => RTCPeerConnection
   getUserMedia?: ((constraints: MediaStreamConstraints) => Promise<MediaStream>) | null
   enumerateDevices?: (() => Promise<MediaDeviceInfo[]>) | null
+  playSound?: ((cue: SoundCue) => void) | null
 }
 
 interface ManagedPeer {
@@ -69,6 +73,7 @@ export class VoiceManager {
   private readonly createPeerConnection: (config: RTCConfiguration) => RTCPeerConnection
   private readonly getUserMediaFn: ((constraints: MediaStreamConstraints) => Promise<MediaStream>) | null
   private readonly enumerateDevicesFn: (() => Promise<MediaDeviceInfo[]>) | null
+  private readonly playSoundFn: (cue: SoundCue) => void
 
   private selfUserId: string | null = null
   private localStream: MediaStream | null = null
@@ -99,6 +104,15 @@ export class VoiceManager {
       this.enumerateDevicesFn = () => navigator.mediaDevices.enumerateDevices()
     } else {
       this.enumerateDevicesFn = null
+    }
+    if (deps.playSound !== undefined) {
+      this.playSoundFn = deps.playSound ?? (() => {})
+    } else {
+      this.playSoundFn = (cue) => {
+        if (useNotificationStore.getState().voiceSoundsEnabled) {
+          playSoundCue(cue)
+        }
+      }
     }
   }
 
@@ -219,6 +233,8 @@ export class VoiceManager {
 
   handleVoiceJoined(payload: VoiceJoinResult, currentUserId: string | null): void {
     const store = useVoiceStore.getState()
+    const wasReconnecting =
+      store.connectionState === 'reconnecting' && store.activeChannelId === payload.channelId
     if (currentUserId) {
       this.selfUserId = currentUserId
     }
@@ -261,6 +277,10 @@ export class VoiceManager {
         this.closePeer(existingPeerId)
       }
     }
+
+    if (!wasReconnecting) {
+      this.playSoundFn('voice_join')
+    }
   }
 
   handleVoiceStateUpdate(
@@ -274,6 +294,7 @@ export class VoiceManager {
       this.selfUserId = currentUserId
     }
     const store = useVoiceStore.getState()
+    const prevChannelId = store.voiceStatesByGuild[guildId]?.[userId]?.channelId ?? null
     store.applyVoiceStateUpdate(guildId, userId, channelId, state)
 
     const selfId = this.selfUserId
@@ -296,8 +317,19 @@ export class VoiceManager {
       return
     }
 
-    const activeChannelId = useVoiceStore.getState().activeChannelId
+    const updatedStore = useVoiceStore.getState()
+    const activeChannelId = updatedStore.activeChannelId
     if (!activeChannelId || !selfId) return
+
+    if (prevChannelId !== activeChannelId && channelId === activeChannelId && state) {
+      if (!updatedStore.selfDeaf) {
+        this.playSoundFn('voice_peer_join')
+      }
+    } else if (prevChannelId === activeChannelId && channelId !== activeChannelId) {
+      if (!updatedStore.selfDeaf) {
+        this.playSoundFn('voice_peer_leave')
+      }
+    }
 
     if (channelId === activeChannelId && state) {
       this.ensurePeer(userId, state.sessionId, activeChannelId, selfId)
@@ -481,6 +513,7 @@ export class VoiceManager {
     const sendLeave = options.sendFrame ?? true
     const store = useVoiceStore.getState()
     const channelId = store.activeChannelId
+    const hadActiveChannel = Boolean(channelId)
 
     if (this.localSpeaking && channelId && sendLeave) {
       this.sendFrame({
@@ -504,6 +537,9 @@ export class VoiceManager {
       store.setUserSpeaking(this.selfUserId, false)
     }
     store.resetSession()
+    if (hadActiveChannel) {
+      this.playSoundFn('voice_leave')
+    }
   }
 
   async getDiagnostics(): Promise<VoiceDiagnosticsSnapshot> {
