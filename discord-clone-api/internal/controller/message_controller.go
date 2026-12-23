@@ -30,7 +30,7 @@ type MessageController struct {
 	extractUserID UserIDExtractor
 }
 
-// NewMessageController constructs a MessageController.
+// NewMessageController khởi tạo controller tin nhắn, reaction và tìm kiếm.
 func NewMessageController(messages MessageUseCase, extractUserID UserIDExtractor) *MessageController {
 	return &MessageController{
 		messages:      messages,
@@ -38,7 +38,7 @@ func NewMessageController(messages MessageUseCase, extractUserID UserIDExtractor
 	}
 }
 
-// List handles GET /api/v1/channels/:channelId/messages.
+// List xử lý GET /api/v1/channels/:channelId/messages phân trang cursor UUIDv7 (before, limit 1 đến 100).
 func (ctrl *MessageController) List(c *gin.Context) {
 	userID, channelID, ok := ctrl.requireUserAndChannelID(c)
 	if !ok {
@@ -77,7 +77,7 @@ func (ctrl *MessageController) List(c *gin.Context) {
 	c.JSON(http.StatusOK, dto.ToMessageResponses(messages))
 }
 
-// Search handles GET /api/v1/guilds/:guildId/messages/search.
+// Search xử lý GET /api/v1/guilds/:guildId/messages/search tìm toàn văn trong guild (limit 1 đến 50).
 func (ctrl *MessageController) Search(c *gin.Context) {
 	userID, ok := ctrl.extractUserID(c)
 	if !ok {
@@ -127,7 +127,7 @@ func (ctrl *MessageController) Search(c *gin.Context) {
 	c.JSON(http.StatusOK, dto.ToMessageSearchResultResponses(results))
 }
 
-// Send handles POST /api/v1/channels/:channelId/messages.
+// Send xử lý POST /api/v1/channels/:channelId/messages tạo tin nhắn mới và trả 201.
 func (ctrl *MessageController) Send(c *gin.Context) {
 	userID, channelID, ok := ctrl.requireUserAndChannelID(c)
 	if !ok {
@@ -154,7 +154,7 @@ func (ctrl *MessageController) Send(c *gin.Context) {
 	c.JSON(http.StatusCreated, dto.ToMessageResponse(*msg))
 }
 
-// Update handles PATCH /api/v1/channels/:channelId/messages/:messageId.
+// Update xử lý PATCH /api/v1/channels/:channelId/messages/:messageId sửa tin (chỉ tác giả).
 func (ctrl *MessageController) Update(c *gin.Context) {
 	userID, channelID, messageID, ok := ctrl.requireUserChannelAndMessageID(c)
 	if !ok {
@@ -178,7 +178,7 @@ func (ctrl *MessageController) Update(c *gin.Context) {
 	c.JSON(http.StatusOK, dto.ToMessageResponse(*msg))
 }
 
-// Delete handles DELETE /api/v1/channels/:channelId/messages/:messageId.
+// Delete xử lý DELETE /api/v1/channels/:channelId/messages/:messageId xóa mềm tin và trả 204.
 func (ctrl *MessageController) Delete(c *gin.Context) {
 	userID, channelID, messageID, ok := ctrl.requireUserChannelAndMessageID(c)
 	if !ok {
@@ -193,7 +193,7 @@ func (ctrl *MessageController) Delete(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-// AddReaction handles PUT /api/v1/channels/:channelId/messages/:messageId/reactions/:emoji.
+// AddReaction xử lý PUT /api/v1/channels/:channelId/messages/:messageId/reactions/:emoji.
 func (ctrl *MessageController) AddReaction(c *gin.Context) {
 	userID, channelID, messageID, ok := ctrl.requireUserChannelAndMessageID(c)
 	if !ok {
@@ -209,7 +209,7 @@ func (ctrl *MessageController) AddReaction(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-// RemoveReaction handles DELETE /api/v1/channels/:channelId/messages/:messageId/reactions/:emoji.
+// RemoveReaction xử lý DELETE /api/v1/channels/:channelId/messages/:messageId/reactions/:emoji.
 func (ctrl *MessageController) RemoveReaction(c *gin.Context) {
 	userID, channelID, messageID, ok := ctrl.requireUserChannelAndMessageID(c)
 	if !ok {

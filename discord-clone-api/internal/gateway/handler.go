@@ -35,7 +35,7 @@ type Handler struct {
 	log            *slog.Logger
 }
 
-// NewHandler constructs a WebSocket upgrade Handler with strict origin checking.
+// NewHandler khởi tạo handler nâng cấp WebSocket kèm danh sách Origin hợp lệ.
 func NewHandler(
 	hub *Hub,
 	tickets TicketConsumer,
@@ -75,12 +75,13 @@ func NewHandler(
 	return h
 }
 
-// ServeGin adapts ServeHTTP for Gin routing.
+// ServeGin chuyển tiếp request từ Gin sang ServeHTTP.
 func (h *Handler) ServeGin(c *gin.Context) {
 	h.ServeHTTP(c.Writer, c.Request)
 }
 
-// ServeHTTP validates origin and single-use ticket (HTTP 401 if invalid/expired), loads memberships, and upgrades to WebSocket.
+// ServeHTTP kiểm tra Origin (403), tiêu thụ vé một lần GETDEL (401), nạp guild, nâng cấp WS và xóa HTTP deadline.
+// Nếu DB lỗi sau bước tiêu thụ vé, client sẽ xin vé mới khi reconnect (fail-closed).
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !h.isOriginAllowed(r) {
 		writeJSONError(w, http.StatusForbidden, "FORBIDDEN", "origin not allowed")
@@ -132,6 +133,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// isOriginAllowed chặn trình duyệt từ origin lạ; cho qua header rỗng để hỗ trợ CLI/loadtest (vẫn cần vé hợp lệ).
 func (h *Handler) isOriginAllowed(r *http.Request) bool {
 	origin := strings.TrimSpace(r.Header.Get("Origin"))
 	if origin == "" {

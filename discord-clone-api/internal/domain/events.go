@@ -16,13 +16,13 @@ type ChannelEventPublisher interface {
 // NoopChannelEventPublisher is used when realtime channel broadcasting is disabled.
 type NoopChannelEventPublisher struct{}
 
-// PublishChannelCreate is a no-op placeholder.
+// PublishChannelCreate bỏ qua phát sự kiện khi tắt realtime.
 func (NoopChannelEventPublisher) PublishChannelCreate(_ context.Context, _ uuid.UUID, _ Channel) {}
 
-// PublishChannelUpdate is a no-op placeholder.
+// PublishChannelUpdate bỏ qua phát sự kiện khi tắt realtime.
 func (NoopChannelEventPublisher) PublishChannelUpdate(_ context.Context, _ uuid.UUID, _ Channel) {}
 
-// PublishChannelDelete is a no-op placeholder.
+// PublishChannelDelete bỏ qua phát sự kiện khi tắt realtime.
 func (NoopChannelEventPublisher) PublishChannelDelete(_ context.Context, _ uuid.UUID, _ Channel) {}
 
 // GuildEventPublisher emits realtime guild membership and deletion events (ADR-003, ADR-007).
@@ -37,20 +37,20 @@ type GuildEventPublisher interface {
 // NoopGuildEventPublisher is used when realtime guild broadcasting is disabled.
 type NoopGuildEventPublisher struct{}
 
-// PublishGuildUpdate is a no-op placeholder.
+// PublishGuildUpdate bỏ qua phát sự kiện khi tắt realtime.
 func (NoopGuildEventPublisher) PublishGuildUpdate(_ context.Context, _ Guild) {}
 
-// PublishGuildMemberAdd is a no-op placeholder.
+// PublishGuildMemberAdd bỏ qua phát sự kiện khi tắt realtime.
 func (NoopGuildEventPublisher) PublishGuildMemberAdd(_ context.Context, _ uuid.UUID, _ GuildMember) {
 }
 
-// PublishGuildMemberUpdate is a no-op placeholder.
+// PublishGuildMemberUpdate bỏ qua phát sự kiện khi tắt realtime.
 func (NoopGuildEventPublisher) PublishGuildMemberUpdate(_ context.Context, _, _ uuid.UUID, _ Role) {}
 
-// PublishGuildMemberRemove is a no-op placeholder.
+// PublishGuildMemberRemove bỏ qua phát sự kiện khi tắt realtime.
 func (NoopGuildEventPublisher) PublishGuildMemberRemove(_ context.Context, _ uuid.UUID, _ User) {}
 
-// PublishGuildDelete is a no-op placeholder.
+// PublishGuildDelete bỏ qua phát sự kiện khi tắt realtime.
 func (NoopGuildEventPublisher) PublishGuildDelete(_ context.Context, _ uuid.UUID) {}
 
 // PresenceEventPublisher emits realtime PRESENCE_UPDATE events across a user's guilds.
@@ -61,7 +61,7 @@ type PresenceEventPublisher interface {
 // NoopPresenceEventPublisher is used when realtime presence broadcasting is disabled.
 type NoopPresenceEventPublisher struct{}
 
-// PublishPresenceUpdate is a no-op placeholder.
+// PublishPresenceUpdate bỏ qua phát sự kiện khi tắt realtime.
 func (NoopPresenceEventPublisher) PublishPresenceUpdate(_ context.Context, _ []uuid.UUID, _ uuid.UUID, _ bool) {
 }
 
@@ -74,11 +74,11 @@ type TypingEventPublisher interface {
 // NoopTypingEventPublisher is used when realtime typing broadcasting is disabled.
 type NoopTypingEventPublisher struct{}
 
-// PublishUserTyping is a no-op placeholder.
+// PublishUserTyping bỏ qua phát sự kiện khi tắt realtime.
 func (NoopTypingEventPublisher) PublishUserTyping(_ context.Context, _, _, _ uuid.UUID, _ string, _ int64) {
 }
 
-// PublishDMUserTyping is a no-op placeholder.
+// PublishDMUserTyping bỏ qua phát sự kiện khi tắt realtime.
 func (NoopTypingEventPublisher) PublishDMUserTyping(_ context.Context, _ []uuid.UUID, _, _ uuid.UUID, _ string, _ int64) {
 }
 
@@ -90,6 +90,6 @@ type UserEventPublisher interface {
 // NoopUserEventPublisher is used when realtime user profile broadcasting is disabled.
 type NoopUserEventPublisher struct{}
 
-// PublishUserUpdate is a no-op placeholder.
+// PublishUserUpdate bỏ qua phát sự kiện khi tắt realtime.
 func (NoopUserEventPublisher) PublishUserUpdate(_ context.Context, _ []uuid.UUID, _ []uuid.UUID, _ User) {
 }

@@ -91,7 +91,7 @@ type Hub struct {
 
 var _ domain.GuildSubscriptionManager = (*Hub)(nil)
 
-// NewHub constructs an unstarted Hub actor. Call Run(ctx) in a dedicated goroutine before registering clients.
+// NewHub tạo Hub actor chưa khởi chạy; cần gọi Run(ctx) trên một goroutine riêng trước khi đăng ký client.
 func NewHub(heartbeatInterval time.Duration, log *slog.Logger) *Hub {
 	if heartbeatInterval <= 0 {
 		heartbeatInterval = defaultHeartbeatInterval
@@ -115,56 +115,56 @@ func NewHub(heartbeatInterval time.Duration, log *slog.Logger) *Hub {
 	}
 }
 
-// SetOnlineHook registers a callback invoked asynchronously when a user opens their first active session.
+// SetOnlineHook đăng ký callback chạy bất đồng bộ khi user mở phiên WebSocket đầu tiên.
 func (h *Hub) SetOnlineHook(fn func(userID uuid.UUID, guildIDs []uuid.UUID)) {
 	h.hookMu.Lock()
 	h.onUserOnline = fn
 	h.hookMu.Unlock()
 }
 
-// SetOfflineHook registers a callback invoked asynchronously when a user's last active session closes.
+// SetOfflineHook đăng ký callback chạy bất đồng bộ khi phiên WebSocket cuối cùng của user đóng.
 func (h *Hub) SetOfflineHook(fn func(userID uuid.UUID, guildIDs []uuid.UUID)) {
 	h.hookMu.Lock()
 	h.onUserOffline = fn
 	h.hookMu.Unlock()
 }
 
-// SetHeartbeatHook registers an optional callback invoked when a client sends HEARTBEAT.
+// SetHeartbeatHook đăng ký callback tùy chọn mỗi khi client gửi HEARTBEAT.
 func (h *Hub) SetHeartbeatHook(fn func(userID uuid.UUID)) {
 	h.hookMu.Lock()
 	h.onHeartbeat = fn
 	h.hookMu.Unlock()
 }
 
-// SetTypingHook registers an optional callback invoked when a client sends TYPING_START.
+// SetTypingHook đăng ký callback tùy chọn khi client gửi TYPING_START.
 func (h *Hub) SetTypingHook(fn func(client *Client, data json.RawMessage)) {
 	h.hookMu.Lock()
 	h.onTypingStart = fn
 	h.hookMu.Unlock()
 }
 
-// SetVoiceHeartbeatHook registers an optional callback invoked when a client sends HEARTBEAT.
+// SetVoiceHeartbeatHook đăng ký callback gia hạn TTL trạng thái voice theo HEARTBEAT.
 func (h *Hub) SetVoiceHeartbeatHook(fn func(userID, sessionID uuid.UUID)) {
 	h.hookMu.Lock()
 	h.onVoiceHeartbeat = fn
 	h.hookMu.Unlock()
 }
 
-// SetVoiceDisconnectHook registers an optional callback invoked whenever a client session unregisters.
+// SetVoiceDisconnectHook đăng ký callback dọn trạng thái voice nếu socket bị ngắt đang giữ phiên thoại.
 func (h *Hub) SetVoiceDisconnectHook(fn func(userID, sessionID uuid.UUID)) {
 	h.hookMu.Lock()
 	h.onVoiceDisconnect = fn
 	h.hookMu.Unlock()
 }
 
-// SetVoiceEventHook registers an optional callback invoked when a client sends a voice signaling or state frame.
+// SetVoiceEventHook đăng ký callback xử lý các frame VOICE_* từ client.
 func (h *Hub) SetVoiceEventHook(fn func(client *Client, eventType string, data json.RawMessage)) {
 	h.hookMu.Lock()
 	h.onVoiceEvent = fn
 	h.hookMu.Unlock()
 }
 
-// SetChannelHooks registers callbacks invoked when active guild/user channel ref-counts transition 0->1 or 1->0.
+// SetChannelHooks đăng ký callback khi số client nội bộ theo dõi kênh Redis chuyển 0->1 hoặc 1->0.
 func (h *Hub) SetChannelHooks(onAdded func(channels []string), onRemoved func(channels []string)) {
 	h.hookMu.Lock()
 	h.onChannelsAdded = onAdded
@@ -172,7 +172,8 @@ func (h *Hub) SetChannelHooks(onAdded func(channels []string), onRemoved func(ch
 	h.hookMu.Unlock()
 }
 
-// Run owns and processes all state mutations on the hub actor goroutine until ctx is cancelled.
+// Run là goroutine actor duy nhất sở hữu clients, users, guilds để loại bỏ mutex chéo và data race (ADR-007).
+// Khi ctx hủy sẽ đóng mọi kết nối bằng mã 1001, chờ pumps và hook worker thoát sạch.
 func (h *Hub) Run(ctx context.Context) {
 	h.hookWG.Add(1)
 	go func() {
@@ -234,7 +235,7 @@ func (h *Hub) Run(ctx context.Context) {
 	}
 }
 
-// Register adds client to the hub, activates dynamic Redis subscriptions, launches pumps, and dispatches READY.
+// Register thêm client vào Hub, kích hoạt subscribe Redis động, chạy pumps và gửi frame READY.
 func (h *Hub) Register(client *Client) bool {
 	if client == nil {
 		return false
@@ -270,7 +271,7 @@ func (h *Hub) Register(client *Client) bool {
 	return true
 }
 
-// Unregister removes client from all hub maps and stops its pumps. Safe and idempotent if called repeatedly.
+// Unregister yêu cầu gỡ client khỏi Hub; an toàn và idempotent nếu gọi nhiều lần.
 func (h *Hub) Unregister(client *Client) {
 	if client == nil {
 		return
@@ -281,7 +282,7 @@ func (h *Hub) Unregister(client *Client) {
 	}
 }
 
-// Subscribe dynamically adds all active sessions of userID to guildID's broadcast set (ADR-007).
+// Subscribe thêm động mọi phiên đang mở của userID vào nhóm nhận sự kiện guildID (ADR-007).
 func (h *Hub) Subscribe(ctx context.Context, userID, guildID uuid.UUID) {
 	var added bool
 	ok := h.submitCmdSync(ctx, func() {
@@ -292,7 +293,7 @@ func (h *Hub) Subscribe(ctx context.Context, userID, guildID uuid.UUID) {
 	}
 }
 
-// EnsureUserGuildJoined subscribes userID to guildID when notified via user:{userID}, and delivers frame once if the guild was not yet locally subscribed.
+// EnsureUserGuildJoined gắn userID vào guildID khi nhận qua kênh user:{userID} và gửi frame đúng một lần nếu mới gắn.
 func (h *Hub) EnsureUserGuildJoined(ctx context.Context, userID, guildID uuid.UUID, frame []byte) {
 	var added bool
 	ok := h.submitCmdSync(ctx, func() {
@@ -307,7 +308,7 @@ func (h *Hub) EnsureUserGuildJoined(ctx context.Context, userID, guildID uuid.UU
 	}
 }
 
-// Unsubscribe dynamically removes all active sessions of userID from guildID's broadcast set (ADR-007).
+// Unsubscribe gỡ mọi phiên đang mở của userID khỏi nhóm nhận sự kiện guildID khi rời server (ADR-007).
 func (h *Hub) Unsubscribe(ctx context.Context, userID, guildID uuid.UUID) {
 	var removed []string
 	ok := h.submitCmdSync(ctx, func() {
@@ -318,7 +319,7 @@ func (h *Hub) Unsubscribe(ctx context.Context, userID, guildID uuid.UUID) {
 	}
 }
 
-// RemoveGuild cleans up all client subscriptions when a guild is deleted.
+// RemoveGuild xóa toàn bộ đăng ký client thuộc guild bị xóa và báo hủy subscribe Redis.
 func (h *Hub) RemoveGuild(ctx context.Context, guildID uuid.UUID) {
 	var removed []string
 	ok := h.submitCmdSync(ctx, func() {
@@ -329,7 +330,7 @@ func (h *Hub) RemoveGuild(ctx context.Context, guildID uuid.UUID) {
 	}
 }
 
-// BroadcastToGuild enqueues frame for every client subscribed to guildID.
+// BroadcastToGuild đưa frame vào hàng đợi phát tới mọi client đang theo dõi guildID.
 func (h *Hub) BroadcastToGuild(ctx context.Context, guildID uuid.UUID, frame []byte) bool {
 	return h.enqueueBroadcast(ctx, broadcastMsg{
 		guildID: guildID,
@@ -338,7 +339,7 @@ func (h *Hub) BroadcastToGuild(ctx context.Context, guildID uuid.UUID, frame []b
 	})
 }
 
-// BroadcastToUser enqueues frame for every active session of userID.
+// BroadcastToUser đưa frame vào hàng đợi phát tới mọi tab/thiết bị đang mở của userID.
 func (h *Hub) BroadcastToUser(ctx context.Context, userID uuid.UUID, frame []byte) bool {
 	if userID == uuid.Nil {
 		return false
@@ -350,7 +351,7 @@ func (h *Hub) BroadcastToUser(ctx context.Context, userID uuid.UUID, frame []byt
 	})
 }
 
-// BroadcastAndRemoveGuild atomically fans out frame to guildID members and removes guildID subscriptions.
+// BroadcastAndRemoveGuild phát frame tới thành viên guild rồi gỡ toàn bộ đăng ký của guild trong cùng lượt actor.
 func (h *Hub) BroadcastAndRemoveGuild(ctx context.Context, guildID uuid.UUID, frame []byte) bool {
 	return h.enqueueBroadcast(ctx, broadcastMsg{
 		guildID: guildID,
@@ -359,7 +360,7 @@ func (h *Hub) BroadcastAndRemoveGuild(ctx context.Context, guildID uuid.UUID, fr
 	})
 }
 
-// UnsubscribeAndBroadcast atomically unsubscribes userID from guildID and broadcasts frame to remaining members.
+// UnsubscribeAndBroadcast gỡ userID khỏi guild rồi phát thông báo rời server cho các thành viên còn lại.
 func (h *Hub) UnsubscribeAndBroadcast(ctx context.Context, userID, guildID uuid.UUID, frame []byte) bool {
 	return h.enqueueBroadcast(ctx, broadcastMsg{
 		guildID: guildID,
@@ -369,7 +370,7 @@ func (h *Hub) UnsubscribeAndBroadcast(ctx context.Context, userID, guildID uuid.
 	})
 }
 
-// SubscribeAndBroadcast atomically subscribes active sessions of userID to guildID and broadcasts frame.
+// SubscribeAndBroadcast gắn userID đang online vào guild rồi phát sự kiện GUILD_MEMBER_ADD.
 func (h *Hub) SubscribeAndBroadcast(ctx context.Context, userID, guildID uuid.UUID, frame []byte) bool {
 	return h.enqueueBroadcast(ctx, broadcastMsg{
 		guildID: guildID,
@@ -454,7 +455,7 @@ func (h *Hub) removeGuildLocked(guildID uuid.UUID) []string {
 	return nil
 }
 
-// SendToClient enqueues a frame for a single connected client.
+// SendToClient gửi riêng một frame cho một client cụ thể.
 func (h *Hub) SendToClient(c *Client, frame []byte) bool {
 	if c == nil || len(frame) == 0 {
 		return false
@@ -467,7 +468,7 @@ func (h *Hub) SendToClient(c *Client, frame []byte) bool {
 	}
 }
 
-// SendError dispatches a protocol ERROR frame to client c.
+// SendError gửi phong bì lỗi ERROR xuống một client.
 func (h *Hub) SendError(c *Client, code, message string) {
 	frame, err := MarshalFrame(EventError, ErrorPayload{
 		Code:    code,
@@ -479,7 +480,7 @@ func (h *Hub) SendError(c *Client, code, message string) {
 	h.SendToClient(c, frame)
 }
 
-// HandleHeartbeat responds with HEARTBEAT_ACK and invokes the optional heartbeat hook on the actor goroutine.
+// HandleHeartbeat trả HEARTBEAT_ACK và gọi hook gia hạn presence/voice bất đồng bộ.
 func (h *Hub) HandleHeartbeat(c *Client) {
 	if c == nil {
 		return
@@ -508,7 +509,7 @@ func (h *Hub) HandleHeartbeat(c *Client) {
 	})
 }
 
-// HandleTypingStart forwards a client's TYPING_START payload to the optional typing hook via the async hook worker.
+// HandleTypingStart đẩy sự kiện TYPING_START sang worker hook bất đồng bộ để không chặn actor loop.
 func (h *Hub) HandleTypingStart(c *Client, data json.RawMessage) {
 	if c == nil {
 		return
@@ -527,7 +528,7 @@ func (h *Hub) HandleTypingStart(c *Client, data json.RawMessage) {
 	})
 }
 
-// HandleVoiceEvent forwards inbound VOICE_* client frames to the registered voice hook worker.
+// HandleVoiceEvent chuyển các frame VOICE_* từ client sang worker hook voice.
 func (h *Hub) HandleVoiceEvent(c *Client, eventType string, data json.RawMessage) {
 	if c == nil || eventType == "" {
 		return
@@ -546,6 +547,7 @@ func (h *Hub) HandleVoiceEvent(c *Client, eventType string, data json.RawMessage
 	})
 }
 
+// dispatchHook đẩy callback vào hàng đợi hookCh không chặn; bỏ qua kèm log cảnh báo nếu hàng đợi đầy.
 func (h *Hub) dispatchHook(fn func()) {
 	select {
 	case <-h.done:
@@ -584,7 +586,7 @@ func (h *Hub) notifyChannelsRemovedAsync(channels []string) {
 	}
 }
 
-// ActiveChannels returns a sorted snapshot of currently active Redis Pub/Sub channel names (guild:* and user:*).
+// ActiveChannels trả về ảnh chụp đã sắp xếp các kênh Redis guild:* và user:* đang có client theo dõi.
 func (h *Hub) ActiveChannels() []string {
 	reply := make(chan []string, 1)
 	ok := h.submitCmdSync(context.Background(), func() {
@@ -604,7 +606,7 @@ func (h *Hub) ActiveChannels() []string {
 	return <-reply
 }
 
-// FilterInactiveChannels returns the subset of channels currently having zero active subscribers in Hub.
+// FilterInactiveChannels lọc các kênh không còn client nội bộ nào đăng ký trước khi hủy subscribe Redis.
 func (h *Hub) FilterInactiveChannels(ctx context.Context, channels []string) []string {
 	if h == nil || len(channels) == 0 {
 		return nil
@@ -637,7 +639,7 @@ func (h *Hub) FilterInactiveChannels(ctx context.Context, channels []string) []s
 	return <-reply
 }
 
-// Stats queries current hub map sizes safely through the actor goroutine.
+// Stats đọc số lượng client, user và guild hiện tại một cách an toàn qua goroutine actor.
 func (h *Hub) Stats() HubStats {
 	reply := make(chan HubStats, 1)
 	ok := h.submitCmdSync(context.Background(), func() {
@@ -653,7 +655,7 @@ func (h *Hub) Stats() HubStats {
 	return <-reply
 }
 
-// Done returns a channel closed once Hub.Run initiates shutdown.
+// Done trả về channel đóng lại ngay khi Hub.Run bắt đầu quá trình tắt.
 func (h *Hub) Done() <-chan struct{} {
 	return h.done
 }
@@ -669,6 +671,7 @@ func (h *Hub) submitCmd(ctx context.Context, fn func()) {
 	}
 }
 
+// submitCmdSync thực thi hàm fn ngay trên goroutine actor và chờ hoàn tất để đọc/ghi state an toàn.
 func (h *Hub) submitCmdSync(ctx context.Context, fn func()) bool {
 	if ctx == nil {
 		ctx = context.Background()
@@ -695,6 +698,7 @@ func (h *Hub) submitCmdSync(ctx context.Context, fn func()) bool {
 	}
 }
 
+// addClient đăng ký socket vào 3 map, tạo danh sách kênh Redis mới cần subscribe và khởi động readPump/writePump.
 func (h *Hub) addClient(c *Client) registerResult {
 	h.clients[c] = struct{}{}
 	addedChannels := make([]string, 0, len(c.initialGuilds)+1)
@@ -765,6 +769,7 @@ func (h *Hub) addClient(c *Client) registerResult {
 	}
 }
 
+// removeClient dọn client khỏi 3 map, đóng send channel và chỉ phát offline khi phiên cuối cùng của user đóng.
 func (h *Hub) removeClient(c *Client, code int, reason string, emitOffline bool) {
 	if _, ok := h.clients[c]; !ok {
 		return
@@ -834,6 +839,7 @@ func (h *Hub) fanoutUser(userID uuid.UUID, frame []byte) {
 	}
 }
 
+// enqueue đẩy frame không chặn vào hàng đợi 256 phần tử; nếu đầy sẽ ngắt riêng slow consumer bằng mã 4002.
 func (h *Hub) enqueue(c *Client, frame []byte) {
 	select {
 	case c.send <- frame:

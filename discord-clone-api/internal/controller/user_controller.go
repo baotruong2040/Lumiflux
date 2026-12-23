@@ -20,7 +20,7 @@ type UserController struct {
 	extractUserID UserIDExtractor
 }
 
-// NewUserController constructs a UserController.
+// NewUserController khởi tạo controller quản lý hồ sơ người dùng hiện tại.
 func NewUserController(auth AuthUseCase, extractUserID UserIDExtractor) *UserController {
 	return &UserController{
 		auth:          auth,
@@ -28,7 +28,7 @@ func NewUserController(auth AuthUseCase, extractUserID UserIDExtractor) *UserCon
 	}
 }
 
-// GetMe handles GET /api/v1/users/@me.
+// GetMe xử lý GET /api/v1/users/@me trả hồ sơ người dùng đang đăng nhập.
 func (ctrl *UserController) GetMe(c *gin.Context) {
 	userID, ok := ctrl.extractUserID(c)
 	if !ok {
@@ -45,7 +45,7 @@ func (ctrl *UserController) GetMe(c *gin.Context) {
 	c.JSON(http.StatusOK, dto.ToUserResponse(*user))
 }
 
-// UpdateMe handles PATCH /api/v1/users/@me.
+// UpdateMe xử lý PATCH /api/v1/users/@me, phân biệt trường avatarUrl bỏ qua và xóa về null.
 func (ctrl *UserController) UpdateMe(c *gin.Context) {
 	userID, ok := ctrl.extractUserID(c)
 	if !ok {
@@ -72,7 +72,7 @@ func (ctrl *UserController) UpdateMe(c *gin.Context) {
 	c.JSON(http.StatusOK, dto.ToUserResponse(*user))
 }
 
-// UploadAvatar handles POST /api/v1/users/@me/avatar (multipart form field "file").
+// UploadAvatar xử lý POST /api/v1/users/@me/avatar (multipart field "file").
 func (ctrl *UserController) UploadAvatar(c *gin.Context) {
 	userID, ok := ctrl.extractUserID(c)
 	if !ok {
@@ -94,6 +94,7 @@ func (ctrl *UserController) UploadAvatar(c *gin.Context) {
 	c.JSON(http.StatusOK, dto.ToUserResponse(*user))
 }
 
+// readMultipartImage giới hạn kích thước body bằng MaxBytesReader và LimitReader để tránh tràn RAM khi tải ảnh.
 func readMultipartImage(c *gin.Context, maxBytes int64) ([]byte, bool) {
 	if maxBytes <= 0 {
 		maxBytes = 5 * 1024 * 1024

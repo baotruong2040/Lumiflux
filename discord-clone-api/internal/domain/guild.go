@@ -16,12 +16,12 @@ const (
 	RoleMember Role = "member"
 )
 
-// IsValid reports whether r is a recognized guild member role.
+// IsValid kiểm tra vai trò thành viên có nằm trong tập owner, admin hoặc member hay không.
 func (r Role) IsValid() bool {
 	return r == RoleOwner || r == RoleAdmin || r == RoleMember
 }
 
-// CanManageChannels reports whether r has permission to create, update, or delete channels.
+// CanManageChannels kiểm tra vai trò có quyền tạo, sửa hoặc xóa kênh (chỉ owner và admin).
 func (r Role) CanManageChannels() bool {
 	return r == RoleOwner || r == RoleAdmin
 }
@@ -101,8 +101,8 @@ type Invite struct {
 // NoopGuildSubscriptionManager is a no-op GuildSubscriptionManager used before the WebSocket Hub is wired.
 type NoopGuildSubscriptionManager struct{}
 
-// Subscribe is a no-op placeholder.
+// Subscribe bỏ qua khi chưa nối WebSocket Hub.
 func (NoopGuildSubscriptionManager) Subscribe(_ context.Context, _, _ uuid.UUID) {}
 
-// Unsubscribe is a no-op placeholder for ADR-007.
+// Unsubscribe bỏ qua khi chưa nối WebSocket Hub (ADR-007).
 func (NoopGuildSubscriptionManager) Unsubscribe(_ context.Context, _, _ uuid.UUID) {}

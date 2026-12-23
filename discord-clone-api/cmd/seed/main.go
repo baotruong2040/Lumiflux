@@ -14,6 +14,7 @@ import (
 	"github.com/truong/discord-clone-api/pkg/idgen"
 )
 
+// main chèn hàng loạt tin nhắn có UUIDv7 bằng CopyFrom để phục vụ kiểm thử phân trang cursor.
 func main() {
 	channelFlag := flag.String("channel", "", "Target channel UUID")
 	userFlag := flag.String("user", "", "Author user UUID")

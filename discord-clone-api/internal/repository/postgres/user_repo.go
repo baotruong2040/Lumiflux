@@ -18,12 +18,12 @@ type UserRepository struct {
 	pool *pgxpool.Pool
 }
 
-// NewUserRepository constructs a UserRepository backed by pool.
+// NewUserRepository khởi tạo repository quản lý bảng users.
 func NewUserRepository(pool *pgxpool.Pool) *UserRepository {
 	return &UserRepository{pool: pool}
 }
 
-// Create inserts a new user record and populates CreatedAt from the database.
+// Create thêm user mới và ánh xạ lỗi trùng unique (23505) sang USERNAME_TAKEN hoặc EMAIL_TAKEN.
 func (r *UserRepository) Create(ctx context.Context, user *domain.User) error {
 	const query = `
 		INSERT INTO users (id, username, email, display_name, password_hash, avatar_url)
@@ -57,7 +57,7 @@ func (r *UserRepository) Create(ctx context.Context, user *domain.User) error {
 	return nil
 }
 
-// GetByID fetches a user by primary key.
+// GetByID lấy hồ sơ user theo khóa chính.
 func (r *UserRepository) GetByID(ctx context.Context, id uuid.UUID) (*domain.User, error) {
 	const query = `
 		SELECT id, username, email, display_name, password_hash, avatar_url, created_at
@@ -67,7 +67,7 @@ func (r *UserRepository) GetByID(ctx context.Context, id uuid.UUID) (*domain.Use
 	return r.scanOne(ctx, query, id)
 }
 
-// GetByLogin fetches a user matching either username or email (case-insensitive via CITEXT).
+// GetByLogin tìm user theo username hoặc email (không phân biệt hoa thường nhờ cột CITEXT).
 func (r *UserRepository) GetByLogin(ctx context.Context, login string) (*domain.User, error) {
 	const query = `
 		SELECT id, username, email, display_name, password_hash, avatar_url, created_at
@@ -78,7 +78,7 @@ func (r *UserRepository) GetByLogin(ctx context.Context, login string) (*domain.
 	return r.scanOne(ctx, query, login)
 }
 
-// SearchByUsername finds users whose username or display_name matches query, excluding excludeUserID.
+// SearchByUsername tìm user theo username/display_name (đã escape ký tự % và _ cho ILIKE), loại trừ người gọi.
 func (r *UserRepository) SearchByUsername(
 	ctx context.Context,
 	rawQuery string,
@@ -125,7 +125,7 @@ func (r *UserRepository) SearchByUsername(
 	return users, nil
 }
 
-// Update applies partial updates to a user's profile and returns the updated row.
+// Update cập nhật một phần hồ sơ user và trả về bản ghi mới nhất; không đổi gì sẽ đọc lại dòng hiện có.
 func (r *UserRepository) Update(ctx context.Context, id uuid.UUID, params domain.UpdateUserParams) (*domain.User, error) {
 	setClauses := make([]string, 0, 2)
 	args := make([]any, 0, 3)
@@ -156,6 +156,7 @@ func (r *UserRepository) Update(ctx context.Context, id uuid.UUID, params domain
 	return r.scanOne(ctx, query, args...)
 }
 
+// scanOne quét một dòng user và đổi pgx.ErrNoRows sang lỗi domain USER_NOT_FOUND.
 func (r *UserRepository) scanOne(ctx context.Context, query string, args ...any) (*domain.User, error) {
 	var u domain.User
 	err := r.pool.QueryRow(ctx, query, args...).Scan(

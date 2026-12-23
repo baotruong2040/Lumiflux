@@ -8,7 +8,7 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// NewClient creates a configured go-redis client and verifies connectivity.
+// NewClient khởi tạo client go-redis và ping kiểm tra kết nối khi khởi động.
 func NewClient(ctx context.Context, addr, password string, db int) (*redis.Client, error) {
 	client := redis.NewClient(&redis.Options{
 		Addr:         addr,
@@ -35,12 +35,12 @@ type HealthChecker struct {
 	client *redis.Client
 }
 
-// NewHealthChecker creates a Redis health checker backed by client.
+// NewHealthChecker tạo bộ kiểm tra readiness cho Redis từ client.
 func NewHealthChecker(client *redis.Client) *HealthChecker {
 	return &HealthChecker{client: client}
 }
 
-// Ping verifies that Redis responds within ctx.
+// Ping kiểm tra Redis còn phản hồi trong thời hạn ctx.
 func (h *HealthChecker) Ping(ctx context.Context) error {
 	return h.client.Ping(ctx).Err()
 }

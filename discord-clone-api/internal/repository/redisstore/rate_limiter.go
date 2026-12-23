@@ -22,12 +22,12 @@ type RateLimiter struct {
 	client *redis.Client
 }
 
-// NewRateLimiter creates a Redis-backed RateLimiter.
+// NewRateLimiter khởi tạo bộ giới hạn tần suất dùng Lua script trên Redis.
 func NewRateLimiter(client *redis.Client) *RateLimiter {
 	return &RateLimiter{client: client}
 }
 
-// Allow increments the counter for key and checks whether it remains within limit over window.
+// Allow chạy Lua script nguyên tử INCR + PEXPIRE + PTTL và trả thời gian chờ còn lại khi vượt ngưỡng.
 func (r *RateLimiter) Allow(ctx context.Context, key string, limit int, window time.Duration) (bool, time.Duration, error) {
 	windowMs := window.Milliseconds()
 	if windowMs <= 0 {

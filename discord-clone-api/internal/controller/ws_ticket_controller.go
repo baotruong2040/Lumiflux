@@ -20,7 +20,7 @@ type WSTicketController struct {
 	extractUserID UserIDExtractor
 }
 
-// NewWSTicketController constructs a WSTicketController.
+// NewWSTicketController khởi tạo controller cấp vé nâng cấp WebSocket.
 func NewWSTicketController(tickets WSTicketUseCase, extractUserID UserIDExtractor) *WSTicketController {
 	return &WSTicketController{
 		tickets:       tickets,
@@ -28,7 +28,7 @@ func NewWSTicketController(tickets WSTicketUseCase, extractUserID UserIDExtracto
 	}
 }
 
-// Create handles POST /api/v1/ws/ticket.
+// Create xử lý POST /api/v1/ws/ticket cấp vé một lần sống ngắn cho bước kết nối /ws.
 func (ctrl *WSTicketController) Create(c *gin.Context) {
 	userID, ok := ctrl.extractUserID(c)
 	if !ok {

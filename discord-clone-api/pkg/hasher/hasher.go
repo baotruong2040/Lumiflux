@@ -7,7 +7,7 @@ type BcryptHasher struct {
 	cost int
 }
 
-// NewBcryptHasher creates a BcryptHasher with the given cost (clamped to DefaultCost if invalid).
+// NewBcryptHasher tạo bộ băm mật khẩu bcrypt; nếu cost ngoài khoảng hợp lệ sẽ dùng DefaultCost.
 func NewBcryptHasher(cost int) *BcryptHasher {
 	if cost < bcrypt.MinCost || cost > bcrypt.MaxCost {
 		cost = bcrypt.DefaultCost
@@ -15,7 +15,7 @@ func NewBcryptHasher(cost int) *BcryptHasher {
 	return &BcryptHasher{cost: cost}
 }
 
-// Hash computes a bcrypt hash of the plaintext password.
+// Hash băm mật khẩu thuần thành chuỗi bcrypt kèm salt ngẫu nhiên.
 func (h *BcryptHasher) Hash(password string) (string, error) {
 	bytes, err := bcrypt.GenerateFromPassword([]byte(password), h.cost)
 	if err != nil {
@@ -24,7 +24,7 @@ func (h *BcryptHasher) Hash(password string) (string, error) {
 	return string(bytes), nil
 }
 
-// Compare verifies that the plaintext password matches the bcrypt hash.
+// Compare kiểm tra mật khẩu thuần có khớp chuỗi băm bcrypt hay không.
 func (h *BcryptHasher) Compare(hash, password string) error {
 	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(password))
 }

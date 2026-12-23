@@ -35,7 +35,7 @@ type Subscriber struct {
 	subCh  chan subCmd
 }
 
-// NewSubscriber constructs a dynamic Redis Pub/Sub Subscriber targeting hub.
+// NewSubscriber khởi tạo bộ nghe Redis Pub/Sub động gắn vào Hub.
 func NewSubscriber(client *redis.Client, hub *Hub, log *slog.Logger) *Subscriber {
 	if log == nil {
 		log = slog.Default()
@@ -47,8 +47,8 @@ func NewSubscriber(client *redis.Client, hub *Hub, log *slog.Logger) *Subscriber
 	}
 }
 
-// Start subscribes dynamically to active Hub guild:* and user:* channels and forwards messages until ctx is cancelled.
-// The returned channel closes once all subscriber goroutines have exited cleanly.
+// Start gắn hook subscribe/unsubscribe động vào Hub và chạy 2 worker (điều khiển kênh và đọc sự kiện).
+// Channel trả về sẽ đóng sau khi cả hai worker thoát sạch.
 func (s *Subscriber) Start(ctx context.Context) (<-chan struct{}, error) {
 	initial := []string(nil)
 	if s.hub != nil {
@@ -147,7 +147,7 @@ func (s *Subscriber) Start(ctx context.Context) (<-chan struct{}, error) {
 	return done, nil
 }
 
-// EnsureSubscribed blocks until channels are subscribed in Redis (or ctx/subscriber stops).
+// EnsureSubscribed chặn đến khi Redis hoàn tất SUBSCRIBE các kênh mới để tránh lỡ frame ngay sau READY.
 func (s *Subscriber) EnsureSubscribed(channels []string) {
 	if s == nil || len(channels) == 0 {
 		return
@@ -173,7 +173,7 @@ func (s *Subscriber) EnsureSubscribed(channels []string) {
 	}
 }
 
-// AsyncUnsubscribe queues dynamic Redis UNSUBSCRIBE for channels when local Hub ref-counts drop to zero.
+// AsyncUnsubscribe xếp hàng lệnh UNSUBSCRIBE động khi số client nội bộ của kênh về 0.
 func (s *Subscriber) AsyncUnsubscribe(channels []string) {
 	if s == nil || len(channels) == 0 {
 		return
@@ -213,6 +213,7 @@ func (s *Subscriber) dispatchMessage(ctx context.Context, channel string, payloa
 	}
 }
 
+// dispatchGuildMessage định tuyến sự kiện kênh guild:*, đảm bảo xóa/rời/thêm thành viên cập nhật map Hub nguyên tử.
 func (s *Subscriber) dispatchGuildMessage(ctx context.Context, channel, rawGuildID string, payload []byte) {
 	guildID, err := uuid.Parse(rawGuildID)
 	if err != nil {
@@ -246,6 +247,7 @@ func (s *Subscriber) dispatchGuildMessage(ctx context.Context, channel, rawGuild
 	}
 }
 
+// dispatchUserMessage định tuyến sự kiện kênh user:* (DM, VOICE_SIGNAL) và tự đăng ký guild mới khi có GUILD_MEMBER_ADD.
 func (s *Subscriber) dispatchUserMessage(ctx context.Context, channel, rawUserID string, payload []byte) {
 	userID, err := uuid.Parse(rawUserID)
 	if err != nil {

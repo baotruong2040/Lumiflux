@@ -17,7 +17,7 @@ type TypingStore struct {
 
 var _ domain.TypingLimiter = (*TypingStore)(nil)
 
-// NewTypingStore constructs a TypingStore backed by client.
+// NewTypingStore khởi tạo bộ giới hạn sự kiện đang nhập trên Redis.
 func NewTypingStore(client *redis.Client) *TypingStore {
 	return &TypingStore{client: client}
 }
@@ -26,7 +26,7 @@ func typingKey(channelID, userID uuid.UUID) string {
 	return "typing:" + channelID.String() + ":" + userID.String()
 }
 
-// AllowTyping returns true once per ttl window when SET NX succeeds for typing:{channelID}:{userID}.
+// AllowTyping dùng SET NX EX để chỉ cho phép phát USER_TYPING tối đa một lần trong mỗi cửa sổ ttl.
 func (s *TypingStore) AllowTyping(ctx context.Context, channelID, userID uuid.UUID, ttl time.Duration) (bool, error) {
 	ok, err := s.client.SetNX(ctx, typingKey(channelID, userID), "1", ttl).Result()
 	if err != nil {

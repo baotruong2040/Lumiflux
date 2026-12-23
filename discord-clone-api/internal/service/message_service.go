@@ -45,7 +45,7 @@ type MessageService struct {
 	rateWindow  time.Duration
 }
 
-// NewMessageService constructs a MessageService.
+// NewMessageService khởi tạo service lịch sử, gửi/sửa/xóa, reaction và tìm kiếm tin nhắn.
 func NewMessageService(
 	guilds domain.GuildRepository,
 	channels domain.ChannelRepository,
@@ -69,18 +69,19 @@ func NewMessageService(
 	}
 }
 
-// WithDMRepository attaches DM channel membership and participant lookup support to MessageService.
+// WithDMRepository bật kiểm tra quyền thành viên và lấy người nhận cho hội thoại DM 1-1.
 func (s *MessageService) WithDMRepository(dms domain.DMRepository) *MessageService {
 	s.dms = dms
 	return s
 }
 
-// WithAttachmentRepository attaches message attachment validation and batch loading support to MessageService.
+// WithAttachmentRepository bật xác thực ảnh đính kèm và tải theo lô khi lấy lịch sử/tìm kiếm.
 func (s *MessageService) WithAttachmentRepository(attachments domain.AttachmentRepository) *MessageService {
 	s.attachments = attachments
 	return s
 }
 
+// authorizeChannel kiểm tra quyền gửi/đọc cho kênh guild hoặc DM; chặn nhắn text vào kênh voice.
 func (s *MessageService) authorizeChannel(
 	ctx context.Context,
 	userID uuid.UUID,
@@ -122,7 +123,7 @@ func (s *MessageService) authorizeChannel(
 	return &gid, member, nil, nil
 }
 
-// ListMessages returns cursor-paginated non-deleted messages in channelID enriched with batched reactions and attachments.
+// ListMessages trả trang tin nhắn chưa xóa theo cursor UUIDv7, kèm reaction và attachment tải theo lô.
 func (s *MessageService) ListMessages(
 	ctx context.Context,
 	userID, channelID uuid.UUID,
@@ -177,7 +178,7 @@ func (s *MessageService) ListMessages(
 	return msgs, nil
 }
 
-// SearchGuildMessages searches non-deleted messages within guildID using full-text indexing.
+// SearchGuildMessages tìm toàn văn tin nhắn trong guild (có thể lọc theo kênh), kèm reaction và attachment.
 func (s *MessageService) SearchGuildMessages(
 	ctx context.Context,
 	userID, guildID uuid.UUID,
@@ -255,7 +256,8 @@ func (s *MessageService) SearchGuildMessages(
 	return results, nil
 }
 
-// SendMessage creates a message after checking membership, content/nonce/reply/attachments validation, and user rate limit.
+// SendMessage kiểm tra quyền, đính kèm, tin trả lời, rate limit Redis (fail-open nếu Redis lỗi), ghi DB rồi phát realtime.
+// Kênh DM phát tới user:{participantID}, kênh guild phát tới guild:{guildID}.
 func (s *MessageService) SendMessage(
 	ctx context.Context,
 	userID, channelID uuid.UUID,
@@ -377,7 +379,7 @@ func (s *MessageService) SendMessage(
 	return created, nil
 }
 
-// UpdateMessage edits the content of an existing message; only the message author is permitted.
+// UpdateMessage sửa nội dung tin nhắn (chỉ tác giả được phép) và phát MESSAGE_UPDATE.
 func (s *MessageService) UpdateMessage(
 	ctx context.Context,
 	userID, channelID, messageID uuid.UUID,
@@ -421,7 +423,7 @@ func (s *MessageService) UpdateMessage(
 	return updated, nil
 }
 
-// DeleteMessage soft-deletes a message; permitted for the message author or guild owner/admin.
+// DeleteMessage xóa mềm tin nhắn (chỉ tác giả, owner hoặc admin guild) và phát MESSAGE_DELETE.
 func (s *MessageService) DeleteMessage(
 	ctx context.Context,
 	userID, channelID, messageID uuid.UUID,
@@ -458,7 +460,7 @@ func (s *MessageService) DeleteMessage(
 	return nil
 }
 
-// AddReaction attaches an emoji reaction idempotently and broadcasts MESSAGE_REACTION_ADD when newly added.
+// AddReaction thêm reaction idempotent; chỉ phát MESSAGE_REACTION_ADD khi thực sự tạo dòng mới.
 func (s *MessageService) AddReaction(
 	ctx context.Context,
 	userID, channelID, messageID uuid.UUID,
@@ -499,7 +501,7 @@ func (s *MessageService) AddReaction(
 	return nil
 }
 
-// RemoveReaction deletes an emoji reaction idempotently and broadcasts MESSAGE_REACTION_REMOVE when removed.
+// RemoveReaction gỡ reaction idempotent; chỉ phát MESSAGE_REACTION_REMOVE khi thực sự xóa dòng.
 func (s *MessageService) RemoveReaction(
 	ctx context.Context,
 	userID, channelID, messageID uuid.UUID,
@@ -549,6 +551,7 @@ func validateReactionEmoji(raw string) (string, error) {
 	return emoji, nil
 }
 
+// validateSendMessageContent giới hạn 1 đến 2000 ký tự Unicode; cho phép nội dung rỗng nếu có ảnh đính kèm.
 func validateSendMessageContent(raw string, hasAttachments bool) (string, error) {
 	content := strings.TrimSpace(raw)
 	n := utf8.RuneCountInString(content)
@@ -565,6 +568,7 @@ func validateMessageContent(raw string) (string, error) {
 	return validateSendMessageContent(raw, false)
 }
 
+// deduplicateAttachmentIDs khử trùng UUID đính kèm và giới hạn tối đa 4 ảnh mỗi tin nhắn.
 func deduplicateAttachmentIDs(ids []uuid.UUID) ([]uuid.UUID, error) {
 	if len(ids) == 0 {
 		return nil, nil

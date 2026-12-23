@@ -34,7 +34,7 @@ type GuildVoiceStatesResponse struct {
 	ICEServers []ICEServerResponse  `json:"iceServers"`
 }
 
-// ToGuildVoiceStatesResponse maps domain voice states and ICE servers to HTTP JSON DTOs.
+// ToGuildVoiceStatesResponse chuyển danh sách trạng thái thoại và ICE servers sang JSON DTO.
 func ToGuildVoiceStatesResponse(states []domain.VoiceState, iceServers []domain.ICEServer) GuildVoiceStatesResponse {
 	outStates := make([]VoiceStateResponse, len(states))
 	for i, st := range states {

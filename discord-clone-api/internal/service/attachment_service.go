@@ -48,7 +48,7 @@ type AttachmentService struct {
 	maxBytes    int64
 }
 
-// NewAttachmentService constructs an AttachmentService.
+// NewAttachmentService khởi tạo service quản lý ảnh đính kèm trong kênh guild và DM.
 func NewAttachmentService(
 	guilds domain.GuildRepository,
 	channels domain.ChannelRepository,
@@ -70,11 +70,12 @@ func NewAttachmentService(
 	}
 }
 
-// MaxBytes returns the configured maximum upload size in bytes.
+// MaxBytes trả về giới hạn dung lượng tệp ảnh theo byte (mặc định 5 MiB).
 func (s *AttachmentService) MaxBytes() int64 {
 	return s.maxBytes
 }
 
+// authorizeChannel kiểm tra người dùng thuộc guild hoặc DM; từ chối upload tệp vào kênh voice.
 func (s *AttachmentService) authorizeChannel(ctx context.Context, userID, channelID uuid.UUID) error {
 	ch, err := s.channels.GetByID(ctx, channelID)
 	if err != nil {
@@ -103,7 +104,7 @@ func (s *AttachmentService) authorizeChannel(ctx context.Context, userID, channe
 	return err
 }
 
-// Upload validates an image payload by magic bytes and byte size, stores it in ObjectStore, and persists metadata.
+// Upload kiểm tra magic bytes, lưu ObjectStore (tự xóa object nếu lưu DB thất bại) và tạo metadata.
 func (s *AttachmentService) Upload(
 	ctx context.Context,
 	userID, channelID uuid.UUID,
@@ -154,7 +155,7 @@ func (s *AttachmentService) Upload(
 	return att, nil
 }
 
-// PresignUpload allocates attachment metadata and returns either a presigned MinIO URL or local API upload target.
+// PresignUpload cấp trước metadata và trả URL PUT ký S3/MinIO (5 phút) hoặc endpoint upload cục bộ.
 func (s *AttachmentService) PresignUpload(
 	ctx context.Context,
 	userID, channelID uuid.UUID,
@@ -215,7 +216,7 @@ func (s *AttachmentService) PresignUpload(
 	}, nil
 }
 
-// CompleteLocalUpload writes bytes for an attachment created via local presign flow.
+// CompleteLocalUpload kiểm tra chủ sở hữu, chưa gắn tin, đúng Content-Type magic bytes trước khi lưu đĩa cục bộ.
 func (s *AttachmentService) CompleteLocalUpload(
 	ctx context.Context,
 	userID, attachmentID uuid.UUID,
@@ -250,7 +251,7 @@ func (s *AttachmentService) CompleteLocalUpload(
 	return att, nil
 }
 
-// GetContent retrieves attachment metadata, an open object stream, and byte length from ObjectStore.
+// GetContent lấy metadata, luồng đọc ảnh và kích thước từ ObjectStore.
 func (s *AttachmentService) GetContent(ctx context.Context, attachmentID uuid.UUID) (*domain.Attachment, io.ReadCloser, int64, error) {
 	att, err := s.attachments.GetByID(ctx, attachmentID)
 	if err != nil {
@@ -267,6 +268,8 @@ func (s *AttachmentService) GetContent(ctx context.Context, attachmentID uuid.UU
 	return att, rc, size, nil
 }
 
+// detectAllowedImage xác thực định dạng thực từ magic bytes (chỉ PNG/JPEG/WebP/GIF) để chặn tệp giả đuôi như SVG/HTML.
+// Trả thêm width/height cho ảnh PNG/JPEG/GIF (Go stdlib chưa có decoder WebP sẵn).
 func detectAllowedImage(data []byte) (string, *int, *int, error) {
 	detected := strings.ToLower(strings.TrimSpace(http.DetectContentType(data)))
 	if semi := strings.IndexByte(detected, ';'); semi >= 0 {
@@ -293,6 +296,7 @@ func detectAllowedImage(data []byte) (string, *int, *int, error) {
 	return detected, widthPtr, heightPtr, nil
 }
 
+// sanitizeAttachmentFilename loại bỏ path, ký tự điều khiển và cắt tên tệp dài quá 120 ký tự Unicode.
 func sanitizeAttachmentFilename(raw, fallbackExt string) string {
 	base := filepath.Base(strings.ReplaceAll(strings.TrimSpace(raw), "\\", "/"))
 	base = strings.Map(func(r rune) rune {

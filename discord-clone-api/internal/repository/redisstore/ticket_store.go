@@ -16,7 +16,7 @@ type TicketStore struct {
 	client *redis.Client
 }
 
-// NewTicketStore constructs a TicketStore backed by client.
+// NewTicketStore khởi tạo kho vé nâng cấp WebSocket trên Redis.
 func NewTicketStore(client *redis.Client) *TicketStore {
 	return &TicketStore{client: client}
 }
@@ -25,7 +25,7 @@ func wsTicketKey(ticket string) string {
 	return "wsticket:" + ticket
 }
 
-// SaveTicket stores a short-lived WebSocket upgrade ticket mapped to userID.
+// SaveTicket lưu vé WebSocket ngắn hạn (mặc định 30s) gắn với userID.
 func (s *TicketStore) SaveTicket(ctx context.Context, ticket string, userID uuid.UUID, ttl time.Duration) error {
 	if err := s.client.Set(ctx, wsTicketKey(ticket), userID.String(), ttl).Err(); err != nil {
 		return fmt.Errorf("save ws ticket: %w", err)
@@ -33,7 +33,7 @@ func (s *TicketStore) SaveTicket(ctx context.Context, ticket string, userID uuid
 	return nil
 }
 
-// ConsumeTicket atomically retrieves and deletes a WebSocket upgrade ticket via GETDEL.
+// ConsumeTicket đọc và xóa vé WebSocket nguyên tử bằng GETDEL để mỗi vé chỉ nâng cấp được đúng một lần (ADR-004).
 func (s *TicketStore) ConsumeTicket(ctx context.Context, ticket string) (uuid.UUID, error) {
 	val, err := s.client.GetDel(ctx, wsTicketKey(ticket)).Result()
 	if err != nil {

@@ -17,7 +17,7 @@ type PresenceStore struct {
 
 var _ domain.PresenceStore = (*PresenceStore)(nil)
 
-// NewPresenceStore constructs a PresenceStore backed by client.
+// NewPresenceStore khởi tạo kho trạng thái trực tuyến presence:{userID} trên Redis.
 func NewPresenceStore(client *redis.Client) *PresenceStore {
 	return &PresenceStore{client: client}
 }
@@ -26,7 +26,7 @@ func presenceKey(userID uuid.UUID) string {
 	return "presence:" + userID.String()
 }
 
-// SetOnline marks userID as online in Redis with the configured TTL (60s default).
+// SetOnline đánh dấu user trực tuyến trên Redis với TTL (mặc định 60s, gia hạn theo heartbeat).
 func (s *PresenceStore) SetOnline(ctx context.Context, userID uuid.UUID, ttl time.Duration) error {
 	if err := s.client.Set(ctx, presenceKey(userID), "online", ttl).Err(); err != nil {
 		return fmt.Errorf("set presence online: %w", err)
@@ -34,7 +34,7 @@ func (s *PresenceStore) SetOnline(ctx context.Context, userID uuid.UUID, ttl tim
 	return nil
 }
 
-// SetOffline deletes userID's online presence key from Redis.
+// SetOffline xóa key trạng thái trực tuyến khi phiên cuối cùng của user đóng.
 func (s *PresenceStore) SetOffline(ctx context.Context, userID uuid.UUID) error {
 	if err := s.client.Del(ctx, presenceKey(userID)).Err(); err != nil {
 		return fmt.Errorf("delete presence key: %w", err)
@@ -42,7 +42,7 @@ func (s *PresenceStore) SetOffline(ctx context.Context, userID uuid.UUID) error 
 	return nil
 }
 
-// GetOnlineMap returns a map of userID -> true for users with an active presence key in Redis.
+// GetOnlineMap kiểm tra hàng loạt userID đang online bằng một lệnh MGet (loại bỏ ID trùng trước khi hỏi).
 func (s *PresenceStore) GetOnlineMap(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID]bool, error) {
 	result := make(map[uuid.UUID]bool, len(userIDs))
 	if len(userIDs) == 0 {

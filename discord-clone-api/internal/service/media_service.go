@@ -38,7 +38,7 @@ type MediaService struct {
 	maxBytes int64
 }
 
-// NewMediaService constructs a MediaService backed by store with a byte size cap.
+// NewMediaService khởi tạo service lưu trữ và phục vụ avatar người dùng cùng icon server.
 func NewMediaService(store domain.ObjectStore, maxBytes int64) *MediaService {
 	if maxBytes <= 0 {
 		maxBytes = defaultAttachmentMaxBytes
@@ -49,7 +49,7 @@ func NewMediaService(store domain.ObjectStore, maxBytes int64) *MediaService {
 	}
 }
 
-// MaxBytes returns the configured maximum avatar/icon file size in bytes.
+// MaxBytes trả về giới hạn dung lượng tệp ảnh avatar/icon theo byte.
 func (s *MediaService) MaxBytes() int64 {
 	if s == nil || s.maxBytes <= 0 {
 		return defaultAttachmentMaxBytes
@@ -57,7 +57,7 @@ func (s *MediaService) MaxBytes() int64 {
 	return s.maxBytes
 }
 
-// StoreAvatar validates image bytes by magic header and stores an immutable object for kind/ownerID.
+// StoreAvatar kiểm tra magic bytes (PNG/JPEG/WebP/GIF) và lưu tệp bất biến dưới avatars/<kind>/<ownerID>/.
 func (s *MediaService) StoreAvatar(ctx context.Context, kind string, ownerID uuid.UUID, data []byte) (string, string, error) {
 	if s == nil || s.store == nil {
 		return "", "", domain.NewError(domain.ErrValidation, "VALIDATION_ERROR", "media storage is not configured")
@@ -99,7 +99,7 @@ func (s *MediaService) StoreAvatar(ctx context.Context, kind string, ownerID uui
 	return publicURL, storageKey, nil
 }
 
-// DeleteObject removes a stored media object key best-effort (used for rollback).
+// DeleteObject xóa object best-effort (thường dùng rollback khi ghi DB thất bại).
 func (s *MediaService) DeleteObject(ctx context.Context, storageKey string) {
 	if s == nil || s.store == nil || storageKey == "" {
 		return
@@ -107,7 +107,7 @@ func (s *MediaService) DeleteObject(ctx context.Context, storageKey string) {
 	_ = s.store.DeleteObject(ctx, storageKey)
 }
 
-// DeleteManagedURL deletes an older managed media asset if rawURL points to /api/v1/media/...
+// DeleteManagedURL xóa ảnh cũ best-effort nếu URL trỏ về đường dẫn nội bộ /api/v1/media/...
 func (s *MediaService) DeleteManagedURL(ctx context.Context, rawURL *string) {
 	if s == nil || s.store == nil || rawURL == nil {
 		return
@@ -119,7 +119,7 @@ func (s *MediaService) DeleteManagedURL(ctx context.Context, rawURL *string) {
 	_ = s.store.DeleteObject(ctx, key)
 }
 
-// GetMedia validates path parameters against strict allowlists and streams the stored image object.
+// GetMedia đối chiếu chặt kind, UUID chủ sở hữu và regex tên tệp trước khi stream ảnh từ ObjectStore.
 func (s *MediaService) GetMedia(ctx context.Context, kind, rawOwnerID, filename string) (io.ReadCloser, string, int64, error) {
 	if s == nil || s.store == nil {
 		return nil, "", 0, domain.NewError(domain.ErrNotFound, "MEDIA_NOT_FOUND", "media storage is not configured")
@@ -150,6 +150,7 @@ func (s *MediaService) GetMedia(ctx context.Context, kind, rawOwnerID, filename 
 	return rc, contentType, objSize, nil
 }
 
+// managedMediaKeyFromURL chỉ trích storage key khi URL khớp đúng format nội bộ để tránh xóa nhầm key lạ.
 func managedMediaKeyFromURL(rawURL string) (string, bool) {
 	trimmed := strings.TrimSpace(rawURL)
 	if !strings.HasPrefix(trimmed, MediaURLPrefix) {
@@ -174,6 +175,7 @@ func managedMediaKeyFromURL(rawURL string) (string, bool) {
 	return fmt.Sprintf("avatars/%s/%s/%s", kind, ownerID.String(), filename), true
 }
 
+// isValidMediaOrHTTPURL chấp nhận URL http/https hoặc đường dẫn media nội bộ đúng loại expectedKind.
 func isValidMediaOrHTTPURL(raw, expectedKind string) bool {
 	if raw == "" || len(raw) > 2048 {
 		return false

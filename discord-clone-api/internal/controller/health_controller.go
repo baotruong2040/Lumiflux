@@ -18,7 +18,7 @@ type HealthController struct {
 	log   *slog.Logger
 }
 
-// NewHealthController constructs a HealthController for PostgreSQL and Redis probes.
+// NewHealthController khởi tạo controller kiểm tra liveness và readiness của server.
 func NewHealthController(pg, redis domain.HealthChecker, log *slog.Logger) *HealthController {
 	return &HealthController{
 		pg:    pg,
@@ -27,12 +27,12 @@ func NewHealthController(pg, redis domain.HealthChecker, log *slog.Logger) *Heal
 	}
 }
 
-// Healthz handles GET /healthz and reports that the HTTP server process is alive.
+// Healthz xử lý GET /healthz xác nhận tiến trình HTTP vẫn đang sống.
 func (h *HealthController) Healthz(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
 
-// Readyz handles GET /readyz and verifies connectivity to PostgreSQL and Redis.
+// Readyz xử lý GET /readyz, ping PostgreSQL và Redis (timeout 2s), trả 503 nếu một trong hai lỗi.
 func (h *HealthController) Readyz(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
 	defer cancel()

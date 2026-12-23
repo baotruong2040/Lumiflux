@@ -11,8 +11,8 @@ import (
 
 const headerRequestID = "X-Request-ID"
 
-// RequestID ensures every request has a trace ID, exposes it via X-Request-ID,
-// and attaches a request-scoped slog.Logger to the request context.
+// RequestID đảm bảo mọi request có trace ID qua header X-Request-ID (tự sinh UUIDv7 nếu thiếu/sai)
+// và gắn slog.Logger kèm request_id vào context.
 func RequestID(baseLogger *slog.Logger) gin.HandlerFunc {
 	if baseLogger == nil {
 		baseLogger = slog.Default()
@@ -34,6 +34,7 @@ func RequestID(baseLogger *slog.Logger) gin.HandlerFunc {
 	}
 }
 
+// isValidRequestID chỉ chấp nhận chuỗi 1 đến 128 byte ASCII in được không chứa khoảng trắng.
 func isValidRequestID(id string) bool {
 	if len(id) == 0 || len(id) > 128 {
 		return false

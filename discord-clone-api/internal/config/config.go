@@ -54,7 +54,7 @@ type Config struct {
 	VoiceTURNCredential  string
 }
 
-// Addr returns the HTTP listen address formatted as "host:port" (or ":port" when Host is empty).
+// Addr trả về địa chỉ lắng nghe dạng "host:port" (hoặc ":port" khi Host rỗng).
 func (c *Config) Addr() string {
 	port := strings.TrimPrefix(strings.TrimSpace(c.Port), ":")
 	host := strings.TrimSpace(c.Host)
@@ -64,8 +64,8 @@ func (c *Config) Addr() string {
 	return host + ":" + port
 }
 
-// Load reads optional .env files (without overriding existing OS env vars)
-// and parses environment configuration with development defaults.
+// Load nạp tùy chọn file .env (không ghi đè biến môi trường OS), gán mặc định dev rồi gọi validate.
+// Khi APP_ENV=production, Host mặc định rỗng để bind mọi interface trong container.
 func Load() (*Config, error) {
 	if err := loadEnvFiles(".env", "deployments/.env"); err != nil {
 		return nil, err
@@ -182,6 +182,7 @@ func Load() (*Config, error) {
 	return cfg, nil
 }
 
+// validate chặn khởi động sớm khi thiếu biến bắt buộc hoặc cấu hình sai (ví dụ JWT yếu ở production).
 func (c *Config) validate() error {
 	if strings.TrimSpace(c.Port) == "" {
 		return errors.New("PORT cannot be empty")
@@ -273,6 +274,7 @@ func loadEnvFiles(paths ...string) error {
 	return nil
 }
 
+// loadEnvFile đọc file .env bỏ qua nếu file không tồn tại, chỉ đặt biến khi OS chưa có sẵn.
 func loadEnvFile(path string) error {
 	f, err := os.Open(path)
 	if err != nil {

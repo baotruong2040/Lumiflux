@@ -11,7 +11,8 @@ import (
 	"github.com/truong/discord-clone-api/pkg/logger"
 )
 
-// RateLimit enforces a per-IP request limit using keyPrefix:<ip> on domain.RateLimiter.
+// RateLimit giới hạn request theo IP qua keyPrefix:<ip>; trả 429 kèm Retry-After khi vượt ngưỡng.
+// Nếu Redis lỗi sẽ fail-open (cho qua kèm log cảnh báo) để tránh làm gián đoạn dịch vụ.
 func RateLimit(limiter domain.RateLimiter, keyPrefix string, limit int, window time.Duration) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if limiter == nil || limit <= 0 {

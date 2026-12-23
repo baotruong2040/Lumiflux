@@ -116,7 +116,7 @@ type TypingStartPayload struct {
 	ChannelID uuid.UUID `json:"channelId"`
 }
 
-// MarshalFrame encodes a WebSocket envelope frame as JSON bytes.
+// MarshalFrame đóng gói phong bì JSON {"t", "d"} chuẩn bị gửi qua WebSocket.
 func MarshalFrame(eventType string, payload any) ([]byte, error) {
 	return json.Marshal(OutboundFrame{
 		T: eventType,

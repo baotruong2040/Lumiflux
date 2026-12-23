@@ -29,7 +29,7 @@ type RealtimeService struct {
 	now         func() time.Time
 }
 
-// NewRealtimeService constructs a RealtimeService with safe defaults for TTLs and optional publishers.
+// NewRealtimeService khởi tạo service điều phối trạng thái online và đang nhập trên Redis.
 func NewRealtimeService(
 	guilds domain.GuildRepository,
 	channels domain.ChannelRepository,
@@ -65,14 +65,14 @@ func NewRealtimeService(
 	}
 }
 
-// WithDM enables typing indicator support on 1-1 DM channels.
+// WithDM bật hỗ trợ sự kiện đang nhập cho các kênh DM 1-1.
 func (s *RealtimeService) WithDM(dms domain.DMRepository, users domain.UserRepository) *RealtimeService {
 	s.dms = dms
 	s.users = users
 	return s
 }
 
-// HandleUserOnline marks userID online in Redis and broadcasts PRESENCE_UPDATE=online to guildIDs.
+// HandleUserOnline đặt presence:{userID}=online (TTL 60s) và phát PRESENCE_UPDATE tới các guild.
 func (s *RealtimeService) HandleUserOnline(ctx context.Context, userID uuid.UUID, guildIDs []uuid.UUID) {
 	if userID == uuid.Nil {
 		return
@@ -85,7 +85,7 @@ func (s *RealtimeService) HandleUserOnline(ctx context.Context, userID uuid.UUID
 	s.presencePub.PublishPresenceUpdate(ctx, guildIDs, userID, true)
 }
 
-// HandleHeartbeat extends the TTL on userID's online presence key.
+// HandleHeartbeat gia hạn TTL cho key presence:{userID} mỗi nhịp heartbeat.
 func (s *RealtimeService) HandleHeartbeat(ctx context.Context, userID uuid.UUID) {
 	if userID == uuid.Nil || s.presence == nil {
 		return
@@ -95,7 +95,7 @@ func (s *RealtimeService) HandleHeartbeat(ctx context.Context, userID uuid.UUID)
 	}
 }
 
-// HandleUserOffline clears userID's presence key and broadcasts PRESENCE_UPDATE=offline to guildIDs.
+// HandleUserOffline xóa key presence:{userID} và phát PRESENCE_UPDATE=offline khi phiên cuối cùng đóng.
 func (s *RealtimeService) HandleUserOffline(ctx context.Context, userID uuid.UUID, guildIDs []uuid.UUID) {
 	if userID == uuid.Nil {
 		return
@@ -108,7 +108,8 @@ func (s *RealtimeService) HandleUserOffline(ctx context.Context, userID uuid.UUI
 	s.presencePub.PublishPresenceUpdate(ctx, guildIDs, userID, false)
 }
 
-// HandleTypingStart verifies channel membership, enforces SET NX EX 3 throttle, and publishes USER_TYPING.
+// HandleTypingStart kiểm tra quyền truy cập kênh (guild hoặc DM), chặn spam bằng SET NX EX 3 rồi phát USER_TYPING.
+// Nếu Redis lỗi sẽ bỏ qua sự kiện typing thay vì trả lỗi làm ảnh hưởng trải nghiệm.
 func (s *RealtimeService) HandleTypingStart(ctx context.Context, userID, channelID uuid.UUID) error {
 	if userID == uuid.Nil || channelID == uuid.Nil {
 		return domain.NewError(domain.ErrValidation, "VALIDATION_ERROR", "invalid typing payload")

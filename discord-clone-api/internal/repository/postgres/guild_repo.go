@@ -17,12 +17,12 @@ type GuildRepository struct {
 	pool *pgxpool.Pool
 }
 
-// NewGuildRepository constructs a GuildRepository backed by pool.
+// NewGuildRepository khởi tạo repository quản lý bảng guilds và guild_members.
 func NewGuildRepository(pool *pgxpool.Pool) *GuildRepository {
 	return &GuildRepository{pool: pool}
 }
 
-// CreateWithDefaultChannel atomically creates a guild, its default #general channel, and the owner membership.
+// CreateWithDefaultChannel tạo guild, kênh mặc định #general và thành viên owner trong một DB transaction.
 func (r *GuildRepository) CreateWithDefaultChannel(
 	ctx context.Context,
 	guild *domain.Guild,
@@ -83,7 +83,7 @@ func (r *GuildRepository) CreateWithDefaultChannel(
 	return nil
 }
 
-// ListByUser returns all guilds that userID belongs to, ordered by join time.
+// ListByUser liệt kê các guild userID tham gia theo thứ tự thời gian vào.
 func (r *GuildRepository) ListByUser(ctx context.Context, userID uuid.UUID) ([]domain.Guild, error) {
 	const query = `
 		SELECT g.id, g.name, g.icon_url, g.owner_id, g.created_at
@@ -112,7 +112,7 @@ func (r *GuildRepository) ListByUser(ctx context.Context, userID uuid.UUID) ([]d
 	return guilds, nil
 }
 
-// GetByID fetches a guild by its primary key.
+// GetByID lấy chi tiết guild theo khóa chính.
 func (r *GuildRepository) GetByID(ctx context.Context, guildID uuid.UUID) (*domain.Guild, error) {
 	const query = `
 		SELECT id, name, icon_url, owner_id, created_at
@@ -122,7 +122,7 @@ func (r *GuildRepository) GetByID(ctx context.Context, guildID uuid.UUID) (*doma
 	return r.scanGuild(ctx, query, guildID)
 }
 
-// Update applies partial updates to a guild and returns the updated record.
+// Update cập nhật một phần tên hoặc icon_url của guild và trả về bản ghi sau cập nhật.
 func (r *GuildRepository) Update(ctx context.Context, guildID uuid.UUID, params domain.UpdateGuildParams) (*domain.Guild, error) {
 	setClauses := make([]string, 0, 2)
 	args := make([]any, 0, 3)
@@ -153,7 +153,7 @@ func (r *GuildRepository) Update(ctx context.Context, guildID uuid.UUID, params 
 	return r.scanGuild(ctx, query, args...)
 }
 
-// Delete removes a guild by ID; cascade rules delete its channels, members, and invites.
+// Delete xóa guild; khóa ngoại ON DELETE CASCADE tự dọn channels, members và invites liên quan.
 func (r *GuildRepository) Delete(ctx context.Context, guildID uuid.UUID) error {
 	const query = `DELETE FROM guilds WHERE id = $1`
 
@@ -167,7 +167,7 @@ func (r *GuildRepository) Delete(ctx context.Context, guildID uuid.UUID) error {
 	return nil
 }
 
-// GetMember returns the membership record joined with user profile for userID in guildID.
+// GetMember lấy thông tin thành viên kèm hồ sơ user trong guild.
 func (r *GuildRepository) GetMember(ctx context.Context, guildID, userID uuid.UUID) (*domain.GuildMember, error) {
 	const query = `
 		SELECT
@@ -202,7 +202,7 @@ func (r *GuildRepository) GetMember(ctx context.Context, guildID, userID uuid.UU
 	return &m, nil
 }
 
-// ListMembers returns all members of guildID joined with their user profiles.
+// ListMembers liệt kê toàn bộ thành viên guild sắp theo thứ bậc owner, admin rồi member.
 func (r *GuildRepository) ListMembers(ctx context.Context, guildID uuid.UUID) ([]domain.GuildMember, error) {
 	const query = `
 		SELECT
@@ -247,7 +247,7 @@ func (r *GuildRepository) ListMembers(ctx context.Context, guildID uuid.UUID) ([
 	return members, nil
 }
 
-// UpdateMemberRole updates role for userID in guildID and returns the joined membership record.
+// UpdateMemberRole đổi vai trò thành viên bằng CTE UPDATE...RETURNING và trả về bản ghi kèm user.
 func (r *GuildRepository) UpdateMemberRole(
 	ctx context.Context,
 	guildID, userID uuid.UUID,
@@ -291,7 +291,8 @@ func (r *GuildRepository) UpdateMemberRole(
 	return &m, nil
 }
 
-// TransferOwnership atomically transfers guild ownership and demotes the previous owner to admin.
+// TransferOwnership khóa dòng guild và thành viên đích bằng FOR UPDATE rồi chuyển quyền owner atomically.
+// Chủ cũ được hạ xuống vai trò admin trong cùng transaction.
 func (r *GuildRepository) TransferOwnership(
 	ctx context.Context,
 	guildID, currentOwnerID, targetUserID uuid.UUID,
@@ -345,7 +346,7 @@ func (r *GuildRepository) TransferOwnership(
 	return r.GetMember(ctx, guildID, targetUserID)
 }
 
-// RemoveMember removes a user's membership from a guild.
+// RemoveMember xóa thành viên khỏi guild, trả MEMBER_NOT_FOUND nếu không tồn tại dòng nào.
 func (r *GuildRepository) RemoveMember(ctx context.Context, guildID, userID uuid.UUID) error {
 	const query = `DELETE FROM guild_members WHERE guild_id = $1 AND user_id = $2`
 
@@ -359,6 +360,7 @@ func (r *GuildRepository) RemoveMember(ctx context.Context, guildID, userID uuid
 	return nil
 }
 
+// scanGuild quét một dòng guild và đổi pgx.ErrNoRows sang lỗi domain GUILD_NOT_FOUND.
 func (r *GuildRepository) scanGuild(ctx context.Context, query string, args ...any) (*domain.Guild, error) {
 	var g domain.Guild
 	err := r.pool.QueryRow(ctx, query, args...).Scan(

@@ -51,7 +51,7 @@ type AuthService struct {
 	userPublisher domain.UserEventPublisher
 }
 
-// NewAuthService constructs an AuthService with its domain dependencies.
+// NewAuthService khởi tạo service xác thực, xoay vòng token và cập nhật hồ sơ.
 func NewAuthService(
 	users domain.UserRepository,
 	tokens domain.TokenStore,
@@ -68,13 +68,13 @@ func NewAuthService(
 	}
 }
 
-// WithMedia enables validated avatar image uploads and cleanup via MediaService.
+// WithMedia gắn MediaService để hỗ trợ tải lên và dọn ảnh đại diện cũ.
 func (s *AuthService) WithMedia(media *MediaService) *AuthService {
 	s.media = media
 	return s
 }
 
-// WithRealtime enables USER_UPDATE event publishing to shared guilds and DM peers.
+// WithRealtime gắn publisher phát USER_UPDATE tới các guild chung và bạn chat DM.
 func (s *AuthService) WithRealtime(guilds domain.GuildRepository, dms domain.DMRepository, pub domain.UserEventPublisher) *AuthService {
 	s.guilds = guilds
 	s.dms = dms
@@ -82,12 +82,12 @@ func (s *AuthService) WithRealtime(guilds domain.GuildRepository, dms domain.DMR
 	return s
 }
 
-// MaxAvatarBytes returns the maximum allowed avatar upload size in bytes.
+// MaxAvatarBytes trả về giới hạn dung lượng ảnh đại diện theo byte.
 func (s *AuthService) MaxAvatarBytes() int64 {
 	return s.media.MaxBytes()
 }
 
-// Register validates user details, hashes the password, creates the account, and issues tokens.
+// Register kiểm tra dữ liệu đầu vào, băm bcrypt, tạo user UUIDv7 và cấp cặp token đầu tiên.
 func (s *AuthService) Register(ctx context.Context, input RegisterInput) (*domain.AuthResult, error) {
 	username := strings.TrimSpace(input.Username)
 	if !usernameRegex.MatchString(username) {
@@ -133,7 +133,8 @@ func (s *AuthService) Register(ctx context.Context, input RegisterInput) (*domai
 	return s.issueTokens(ctx, *user)
 }
 
-// Login authenticates a user by username or email and password, returning fresh tokens.
+// Login xác thực bằng username hoặc email kèm bcrypt và cấp cặp token mới.
+// Trả cùng mã INVALID_CREDENTIALS cho cả sai tài khoản lẫn sai mật khẩu để tránh dò user.
 func (s *AuthService) Login(ctx context.Context, input LoginInput) (*domain.AuthResult, error) {
 	login := strings.TrimSpace(input.Login)
 	if login == "" || input.Password == "" {
@@ -155,7 +156,7 @@ func (s *AuthService) Login(ctx context.Context, input LoginInput) (*domain.Auth
 	return s.issueTokens(ctx, *user)
 }
 
-// Refresh atomically consumes a valid refresh token and issues a rotated token pair.
+// Refresh tiêu thụ nguyên tử refresh token cũ (GETDEL) và phát cặp access/refresh token mới (rotation).
 func (s *AuthService) Refresh(ctx context.Context, refreshToken string) (*domain.AuthResult, error) {
 	raw := strings.TrimSpace(refreshToken)
 	if raw == "" {
@@ -179,7 +180,7 @@ func (s *AuthService) Refresh(ctx context.Context, refreshToken string) (*domain
 	return s.issueTokens(ctx, *user)
 }
 
-// Logout revokes the given refresh token from Redis.
+// Logout thu hồi bản băm SHA-256 của refresh token khỏi Redis.
 func (s *AuthService) Logout(ctx context.Context, refreshToken string) error {
 	raw := strings.TrimSpace(refreshToken)
 	if raw == "" {
@@ -190,12 +191,12 @@ func (s *AuthService) Logout(ctx context.Context, refreshToken string) error {
 	return s.tokens.DeleteRefreshToken(ctx, tokenHash)
 }
 
-// GetMe returns the profile for the authenticated userID.
+// GetMe trả về hồ sơ người dùng đang đăng nhập.
 func (s *AuthService) GetMe(ctx context.Context, userID uuid.UUID) (*domain.User, error) {
 	return s.users.GetByID(ctx, userID)
 }
 
-// UpdateMe validates and persists profile updates for userID.
+// UpdateMe cập nhật tên hiển thị hoặc avatarUrl, xóa ảnh managed cũ best-effort và phát USER_UPDATE.
 func (s *AuthService) UpdateMe(ctx context.Context, userID uuid.UUID, input UpdateProfileInput) (*domain.User, error) {
 	var oldAvatarURL *string
 	if input.AvatarURLSet && s.media != nil {
@@ -245,7 +246,7 @@ func (s *AuthService) UpdateMe(ctx context.Context, userID uuid.UUID, input Upda
 	return updated, nil
 }
 
-// UploadAvatar validates an uploaded image, stores it in ObjectStore, updates avatar_url, and broadcasts USER_UPDATE.
+// UploadAvatar kiểm tra ảnh theo magic bytes, lưu ObjectStore (tự rollback nếu DB lỗi), dọn ảnh cũ và phát USER_UPDATE.
 func (s *AuthService) UploadAvatar(ctx context.Context, userID uuid.UUID, data []byte) (*domain.User, error) {
 	if s.media == nil {
 		return nil, domain.NewError(domain.ErrValidation, "VALIDATION_ERROR", "avatar uploads are not enabled")
@@ -278,6 +279,7 @@ func (s *AuthService) UploadAvatar(ctx context.Context, userID uuid.UUID, data [
 	return updated, nil
 }
 
+// publishUserUpdate gom các guild và đối tác DM của user rồi phát sự kiện USER_UPDATE.
 func (s *AuthService) publishUserUpdate(ctx context.Context, user domain.User) {
 	if s.userPublisher == nil {
 		return
@@ -304,6 +306,7 @@ func (s *AuthService) publishUserUpdate(ctx context.Context, user domain.User) {
 	s.userPublisher.PublishUserUpdate(ctx, guildIDs, userIDs, user)
 }
 
+// issueTokens sinh JWT access token, refresh token ngẫu nhiên và lưu bản băm SHA-256 vào Redis.
 func (s *AuthService) issueTokens(ctx context.Context, user domain.User) (*domain.AuthResult, error) {
 	accessToken, err := s.jwt.GenerateAccessToken(user.ID)
 	if err != nil {
@@ -335,6 +338,7 @@ func validateDisplayName(raw string) (string, error) {
 	return dn, nil
 }
 
+// validatePassword ép độ dài từ 8 ký tự đến 72 byte để tránh bcrypt cắt âm thầm phần vượt 72 byte.
 func validatePassword(password string) error {
 	if len(password) < 8 {
 		return domain.NewError(domain.ErrValidation, "VALIDATION_ERROR", "password must be at least 8 characters")
@@ -345,6 +349,7 @@ func validatePassword(password string) error {
 	return nil
 }
 
+// isValidEmail kiểm tra cú pháp email cơ bản (tối đa 254 ký tự, không khoảng trắng, domain có dấu chấm).
 func isValidEmail(email string) bool {
 	if email == "" || len(email) > 254 || strings.ContainsAny(email, " \t\r\n") {
 		return false

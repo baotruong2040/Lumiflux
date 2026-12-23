@@ -18,12 +18,12 @@ type ChannelRepository struct {
 	pool *pgxpool.Pool
 }
 
-// NewChannelRepository constructs a ChannelRepository backed by pool.
+// NewChannelRepository khởi tạo repository quản lý bảng channels.
 func NewChannelRepository(pool *pgxpool.Pool) *ChannelRepository {
 	return &ChannelRepository{pool: pool}
 }
 
-// Create inserts a channel with the next guild position and populates Position and CreatedAt.
+// Create chèn kênh mới vào vị trí tiếp theo trong guild và ánh xạ trùng tên sang CHANNEL_NAME_TAKEN.
 func (r *ChannelRepository) Create(ctx context.Context, channel *domain.Channel) error {
 	const query = `
 		INSERT INTO channels (id, guild_id, name, type, topic, position)
@@ -55,7 +55,7 @@ func (r *ChannelRepository) Create(ctx context.Context, channel *domain.Channel)
 	return nil
 }
 
-// ListByGuild returns all channels belonging to guildID ordered by position and creation order.
+// ListByGuild liệt kê kênh trong guild theo position tăng dần, sau đó theo thời gian tạo.
 func (r *ChannelRepository) ListByGuild(ctx context.Context, guildID uuid.UUID) ([]domain.Channel, error) {
 	const query = `
 		SELECT id, guild_id, name, type, topic, position, created_at
@@ -91,7 +91,7 @@ func (r *ChannelRepository) ListByGuild(ctx context.Context, guildID uuid.UUID) 
 	return channels, nil
 }
 
-// GetByID fetches a channel by its primary key.
+// GetByID lấy kênh theo khóa chính.
 func (r *ChannelRepository) GetByID(ctx context.Context, channelID uuid.UUID) (*domain.Channel, error) {
 	const query = `
 		SELECT id, guild_id, name, type, topic, position, created_at
@@ -101,7 +101,7 @@ func (r *ChannelRepository) GetByID(ctx context.Context, channelID uuid.UUID) (*
 	return r.scanChannel(ctx, query, channelID)
 }
 
-// Update applies partial updates to a channel and returns the updated record.
+// Update cập nhật tên hoặc topic của kênh và trả về bản ghi sau cập nhật.
 func (r *ChannelRepository) Update(ctx context.Context, channelID uuid.UUID, params domain.UpdateChannelParams) (*domain.Channel, error) {
 	setClauses := make([]string, 0, 2)
 	args := make([]any, 0, 3)
@@ -132,7 +132,7 @@ func (r *ChannelRepository) Update(ctx context.Context, channelID uuid.UUID, par
 	return r.scanChannel(ctx, query, args...)
 }
 
-// Delete removes a channel by ID.
+// Delete xóa kênh theo khóa chính, trả CHANNEL_NOT_FOUND nếu không tồn tại.
 func (r *ChannelRepository) Delete(ctx context.Context, channelID uuid.UUID) error {
 	const query = `DELETE FROM channels WHERE id = $1`
 
@@ -169,6 +169,7 @@ func (r *ChannelRepository) scanChannel(ctx context.Context, query string, args 
 	return &ch, nil
 }
 
+// mapChannelPgError ánh xạ vi phạm unique (23505) tên kênh trong guild sang lỗi domain CHANNEL_NAME_TAKEN.
 func mapChannelPgError(err error) error {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {

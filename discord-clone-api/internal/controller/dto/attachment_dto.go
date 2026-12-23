@@ -36,7 +36,7 @@ type PresignAttachmentResponse struct {
 	Headers    map[string]string  `json:"headers"`
 }
 
-// ToAttachmentResponse converts a domain Attachment into an AttachmentResponse DTO.
+// ToAttachmentResponse chuyển entity Attachment sang DTO AttachmentResponse kèm đường dẫn /content.
 func ToAttachmentResponse(att domain.Attachment) AttachmentResponse {
 	return AttachmentResponse{
 		ID:          att.ID,
@@ -52,7 +52,7 @@ func ToAttachmentResponse(att domain.Attachment) AttachmentResponse {
 	}
 }
 
-// ToAttachmentResponses converts a slice of domain Attachments into AttachmentResponse DTOs.
+// ToAttachmentResponses chuyển danh sách Attachment sang slice AttachmentResponse (trả nil nếu rỗng).
 func ToAttachmentResponses(list []domain.Attachment) []AttachmentResponse {
 	if len(list) == 0 {
 		return nil

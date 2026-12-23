@@ -39,7 +39,7 @@ type NullableString struct {
 	Value *string
 }
 
-// UnmarshalJSON tracks whether the field was explicitly present in JSON.
+// UnmarshalJSON đánh dấu cờ Set=true để phân biệt trường bỏ qua với trường truyền null rõ ràng.
 func (n *NullableString) UnmarshalJSON(data []byte) error {
 	n.Set = true
 	trimmed := bytes.TrimSpace(data)
@@ -78,7 +78,7 @@ type AuthResponse struct {
 	User         UserResponse `json:"user"`
 }
 
-// ToUserResponse converts a domain User into a UserResponse DTO.
+// ToUserResponse chuyển entity User sang DTO UserResponse.
 func ToUserResponse(u domain.User) UserResponse {
 	return UserResponse{
 		ID:          u.ID,
@@ -90,7 +90,7 @@ func ToUserResponse(u domain.User) UserResponse {
 	}
 }
 
-// ToAuthResponse converts a domain AuthResult into an AuthResponse DTO.
+// ToAuthResponse chuyển kết quả đăng nhập/đăng ký sang DTO AuthResponse.
 func ToAuthResponse(res *domain.AuthResult) AuthResponse {
 	return AuthResponse{
 		AccessToken:  res.AccessToken,

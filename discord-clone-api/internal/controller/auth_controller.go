@@ -28,12 +28,12 @@ type AuthController struct {
 	auth AuthUseCase
 }
 
-// NewAuthController constructs an AuthController.
+// NewAuthController khởi tạo controller xử lý đăng ký, đăng nhập, refresh và đăng xuất.
 func NewAuthController(auth AuthUseCase) *AuthController {
 	return &AuthController{auth: auth}
 }
 
-// Register handles POST /api/v1/auth/register.
+// Register xử lý POST /api/v1/auth/register và trả 201 kèm cặp token mới.
 func (ctrl *AuthController) Register(c *gin.Context) {
 	var req dto.RegisterRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -55,7 +55,7 @@ func (ctrl *AuthController) Register(c *gin.Context) {
 	c.JSON(http.StatusCreated, dto.ToAuthResponse(res))
 }
 
-// Login handles POST /api/v1/auth/login.
+// Login xử lý POST /api/v1/auth/login (được giới hạn 10 req/phút/IP ở tầng router).
 func (ctrl *AuthController) Login(c *gin.Context) {
 	var req dto.LoginRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -75,7 +75,7 @@ func (ctrl *AuthController) Login(c *gin.Context) {
 	c.JSON(http.StatusOK, dto.ToAuthResponse(res))
 }
 
-// Refresh handles POST /api/v1/auth/refresh.
+// Refresh xử lý POST /api/v1/auth/refresh xoay vòng refresh token qua Redis GETDEL.
 func (ctrl *AuthController) Refresh(c *gin.Context) {
 	var req dto.RefreshRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -92,7 +92,7 @@ func (ctrl *AuthController) Refresh(c *gin.Context) {
 	c.JSON(http.StatusOK, dto.ToAuthResponse(res))
 }
 
-// Logout handles POST /api/v1/auth/logout.
+// Logout xử lý POST /api/v1/auth/logout thu hồi refresh token và trả 204.
 func (ctrl *AuthController) Logout(c *gin.Context) {
 	var req dto.LogoutRequest
 	if err := c.ShouldBindJSON(&req); err != nil {

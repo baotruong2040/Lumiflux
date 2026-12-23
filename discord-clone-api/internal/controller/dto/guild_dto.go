@@ -15,7 +15,7 @@ type NullableInt struct {
 	Value *int
 }
 
-// UnmarshalJSON tracks whether the integer field was explicitly present in JSON.
+// UnmarshalJSON đánh dấu cờ Set=true để phân biệt trường bỏ qua với trường truyền null rõ ràng.
 func (n *NullableInt) UnmarshalJSON(data []byte) error {
 	n.Set = true
 	trimmed := bytes.TrimSpace(data)
@@ -85,7 +85,7 @@ type InviteResponse struct {
 	CreatedAt time.Time  `json:"createdAt"`
 }
 
-// ToGuildResponse converts a domain Guild into a GuildResponse DTO.
+// ToGuildResponse chuyển entity Guild sang DTO GuildResponse.
 func ToGuildResponse(g domain.Guild) GuildResponse {
 	return GuildResponse{
 		ID:        g.ID,
@@ -96,7 +96,7 @@ func ToGuildResponse(g domain.Guild) GuildResponse {
 	}
 }
 
-// ToGuildResponses converts a slice of domain Guilds into GuildResponse DTOs.
+// ToGuildResponses chuyển danh sách Guild sang slice GuildResponse.
 func ToGuildResponses(guilds []domain.Guild) []GuildResponse {
 	out := make([]GuildResponse, 0, len(guilds))
 	for _, g := range guilds {
@@ -105,7 +105,7 @@ func ToGuildResponses(guilds []domain.Guild) []GuildResponse {
 	return out
 }
 
-// ToGuildMemberResponse converts a domain GuildMember into a GuildMemberResponse DTO.
+// ToGuildMemberResponse chuyển entity GuildMember sang DTO GuildMemberResponse.
 func ToGuildMemberResponse(m domain.GuildMember) GuildMemberResponse {
 	return GuildMemberResponse{
 		GuildID:  m.GuildID,
@@ -118,7 +118,7 @@ func ToGuildMemberResponse(m domain.GuildMember) GuildMemberResponse {
 	}
 }
 
-// ToGuildMemberResponses converts a slice of domain GuildMembers into GuildMemberResponse DTOs.
+// ToGuildMemberResponses chuyển danh sách GuildMember sang slice GuildMemberResponse.
 func ToGuildMemberResponses(members []domain.GuildMember) []GuildMemberResponse {
 	out := make([]GuildMemberResponse, 0, len(members))
 	for _, m := range members {
@@ -127,7 +127,7 @@ func ToGuildMemberResponses(members []domain.GuildMember) []GuildMemberResponse 
 	return out
 }
 
-// ToInviteResponse converts a domain Invite into an InviteResponse DTO.
+// ToInviteResponse chuyển entity Invite sang DTO InviteResponse.
 func ToInviteResponse(inv domain.Invite) InviteResponse {
 	return InviteResponse{
 		Code:      inv.Code,

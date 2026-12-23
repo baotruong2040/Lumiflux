@@ -16,7 +16,7 @@ type TokenStore struct {
 	client *redis.Client
 }
 
-// NewTokenStore creates a TokenStore backed by client.
+// NewTokenStore khởi tạo kho lưu refresh token trên Redis.
 func NewTokenStore(client *redis.Client) *TokenStore {
 	return &TokenStore{client: client}
 }
@@ -25,7 +25,7 @@ func refreshKey(hash string) string {
 	return "refresh:" + hash
 }
 
-// SaveRefreshToken stores a refresh token hash mapped to userID with expiration ttl.
+// SaveRefreshToken lưu bản băm SHA-256 của refresh token gắn với userID và TTL.
 func (s *TokenStore) SaveRefreshToken(ctx context.Context, tokenHash string, userID uuid.UUID, ttl time.Duration) error {
 	if err := s.client.Set(ctx, refreshKey(tokenHash), userID.String(), ttl).Err(); err != nil {
 		return fmt.Errorf("save refresh token: %w", err)
@@ -33,7 +33,7 @@ func (s *TokenStore) SaveRefreshToken(ctx context.Context, tokenHash string, use
 	return nil
 }
 
-// ConsumeRefreshToken atomically retrieves and deletes the refresh token entry via GETDEL.
+// ConsumeRefreshToken đọc và xóa refresh token nguyên tử bằng GETDEL để chống replay khi xoay vòng.
 func (s *TokenStore) ConsumeRefreshToken(ctx context.Context, tokenHash string) (uuid.UUID, error) {
 	val, err := s.client.GetDel(ctx, refreshKey(tokenHash)).Result()
 	if err != nil {
@@ -50,7 +50,7 @@ func (s *TokenStore) ConsumeRefreshToken(ctx context.Context, tokenHash string) 
 	return userID, nil
 }
 
-// DeleteRefreshToken revokes a refresh token hash from Redis.
+// DeleteRefreshToken thu hồi refresh token khỏi Redis khi đăng xuất.
 func (s *TokenStore) DeleteRefreshToken(ctx context.Context, tokenHash string) error {
 	if err := s.client.Del(ctx, refreshKey(tokenHash)).Err(); err != nil {
 		return fmt.Errorf("delete refresh token: %w", err)

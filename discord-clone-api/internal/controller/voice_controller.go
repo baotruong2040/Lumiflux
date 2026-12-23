@@ -21,7 +21,7 @@ type VoiceController struct {
 	extractUserID UserIDExtractor
 }
 
-// NewVoiceController constructs a VoiceController.
+// NewVoiceController khởi tạo controller truy vấn trạng thái kênh thoại và cấu hình STUN/TURN.
 func NewVoiceController(voice VoiceUseCase, extractUserID UserIDExtractor) *VoiceController {
 	return &VoiceController{
 		voice:         voice,
@@ -29,7 +29,7 @@ func NewVoiceController(voice VoiceUseCase, extractUserID UserIDExtractor) *Voic
 	}
 }
 
-// ListGuildStates handles GET /api/v1/guilds/:guildId/voice-states.
+// ListGuildStates xử lý GET /api/v1/guilds/:guildId/voice-states trả người trong phòng thoại và ICE servers.
 func (ctrl *VoiceController) ListGuildStates(c *gin.Context) {
 	userID, ok := ctrl.extractUserID(c)
 	if !ok {

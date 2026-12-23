@@ -10,7 +10,7 @@ import (
 
 type ctxKey struct{}
 
-// ParseLevel converts a level string into a slog.Level, defaulting to LevelInfo.
+// ParseLevel chuyển chuỗi mức log sang slog.Level, mặc định là LevelInfo.
 func ParseLevel(level string) slog.Level {
 	switch strings.ToLower(strings.TrimSpace(level)) {
 	case "debug":
@@ -24,7 +24,7 @@ func ParseLevel(level string) slog.Level {
 	}
 }
 
-// New creates a JSON structured slog.Logger writing to stdout.
+// New tạo slog.Logger xuất JSON ra stdout kèm nhãn môi trường env nếu có.
 func New(level, env string) *slog.Logger {
 	l := NewWithWriter(os.Stdout, level)
 	if strings.TrimSpace(env) != "" {
@@ -33,7 +33,7 @@ func New(level, env string) *slog.Logger {
 	return l
 }
 
-// NewWithWriter creates a JSON structured slog.Logger writing to w.
+// NewWithWriter tạo slog.Logger xuất JSON ra writer w (mặc định stdout nếu nil).
 func NewWithWriter(w io.Writer, level string) *slog.Logger {
 	if w == nil {
 		w = os.Stdout
@@ -44,7 +44,7 @@ func NewWithWriter(w io.Writer, level string) *slog.Logger {
 	return slog.New(slog.NewJSONHandler(w, opts))
 }
 
-// IntoContext attaches a logger to ctx.
+// IntoContext gắn logger theo request vào context để các tầng dưới dùng chung trace field.
 func IntoContext(ctx context.Context, l *slog.Logger) context.Context {
 	if l == nil {
 		return ctx
@@ -52,7 +52,7 @@ func IntoContext(ctx context.Context, l *slog.Logger) context.Context {
 	return context.WithValue(ctx, ctxKey{}, l)
 }
 
-// FromContext extracts the logger from ctx, falling back to slog.Default().
+// FromContext lấy logger từ context, trả về slog.Default() nếu chưa được gắn.
 func FromContext(ctx context.Context) *slog.Logger {
 	if ctx != nil {
 		if l, ok := ctx.Value(ctxKey{}).(*slog.Logger); ok && l != nil {

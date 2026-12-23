@@ -30,7 +30,7 @@ type DMChannelResponse struct {
 	CreatedAt     time.Time          `json:"createdAt"`
 }
 
-// ToPublicUserResponse converts a domain User into a PublicUserResponse DTO without email.
+// ToPublicUserResponse chuyển entity User sang DTO công khai (không trả email).
 func ToPublicUserResponse(u domain.User) PublicUserResponse {
 	return PublicUserResponse{
 		ID:          u.ID,
@@ -40,7 +40,7 @@ func ToPublicUserResponse(u domain.User) PublicUserResponse {
 	}
 }
 
-// ToPublicUserResponses converts a slice of domain Users into PublicUserResponse DTOs.
+// ToPublicUserResponses chuyển danh sách User sang slice PublicUserResponse.
 func ToPublicUserResponses(users []domain.User) []PublicUserResponse {
 	out := make([]PublicUserResponse, 0, len(users))
 	for _, u := range users {
@@ -49,7 +49,7 @@ func ToPublicUserResponses(users []domain.User) []PublicUserResponse {
 	return out
 }
 
-// ToDMChannelResponse converts a domain DMChannel into a DMChannelResponse DTO.
+// ToDMChannelResponse chuyển entity DMChannel sang DTO DMChannelResponse.
 func ToDMChannelResponse(dm domain.DMChannel) DMChannelResponse {
 	return DMChannelResponse{
 		ID:            dm.Channel.ID,
@@ -61,7 +61,7 @@ func ToDMChannelResponse(dm domain.DMChannel) DMChannelResponse {
 	}
 }
 
-// ToDMChannelResponses converts a slice of domain DMChannels into DMChannelResponse DTOs.
+// ToDMChannelResponses chuyển danh sách DMChannel sang slice DMChannelResponse.
 func ToDMChannelResponses(dms []domain.DMChannel) []DMChannelResponse {
 	out := make([]DMChannelResponse, 0, len(dms))
 	for _, dm := range dms {

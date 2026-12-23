@@ -25,7 +25,7 @@ type DMController struct {
 	extractUserID UserIDExtractor
 }
 
-// NewDMController constructs a DMController.
+// NewDMController khởi tạo controller tìm user và quản lý hội thoại DM 1-1.
 func NewDMController(dms DMUseCase, extractUserID UserIDExtractor) *DMController {
 	return &DMController{
 		dms:           dms,
@@ -33,7 +33,7 @@ func NewDMController(dms DMUseCase, extractUserID UserIDExtractor) *DMController
 	}
 }
 
-// SearchUsers handles GET /api/v1/users/search.
+// SearchUsers xử lý GET /api/v1/users/search (limit 1 đến 20, không lộ email).
 func (ctrl *DMController) SearchUsers(c *gin.Context) {
 	userID, ok := ctrl.extractUserID(c)
 	if !ok {
@@ -60,7 +60,7 @@ func (ctrl *DMController) SearchUsers(c *gin.Context) {
 	c.JSON(http.StatusOK, dto.ToPublicUserResponses(users))
 }
 
-// List handles GET /api/v1/dms.
+// List xử lý GET /api/v1/dms liệt kê các hội thoại DM 1-1 của người dùng.
 func (ctrl *DMController) List(c *gin.Context) {
 	userID, ok := ctrl.extractUserID(c)
 	if !ok {
@@ -77,7 +77,7 @@ func (ctrl *DMController) List(c *gin.Context) {
 	c.JSON(http.StatusOK, dto.ToDMChannelResponses(dms))
 }
 
-// Open handles POST /api/v1/dms.
+// Open xử lý POST /api/v1/dms, trả 201 nếu vừa tạo mới hoặc 200 nếu thread đã tồn tại.
 func (ctrl *DMController) Open(c *gin.Context) {
 	userID, ok := ctrl.extractUserID(c)
 	if !ok {

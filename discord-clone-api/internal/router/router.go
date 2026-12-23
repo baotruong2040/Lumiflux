@@ -32,7 +32,7 @@ type Dependencies struct {
 	WSHandler            gin.HandlerFunc
 }
 
-// New constructs and configures the Gin engine with middlewares and v1 routes.
+// New khởi tạo Gin engine với chế độ môi trường, TRUSTED_PROXIES (để ClientIP đúng sau proxy), middleware và route v1.
 func New(deps Dependencies) *gin.Engine {
 	switch strings.ToLower(deps.Config.AppEnv) {
 	case "production":

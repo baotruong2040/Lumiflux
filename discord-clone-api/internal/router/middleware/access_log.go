@@ -7,7 +7,7 @@ import (
 	"github.com/truong/discord-clone-api/pkg/logger"
 )
 
-// AccessLog logs HTTP request metadata and duration using the request-scoped slog.Logger.
+// AccessLog ghi log JSON thông tin request HTTP, trạng thái, IP khách và độ trễ.
 func AccessLog() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		start := time.Now()

@@ -35,7 +35,7 @@ type GuildService struct {
 	voiceCleaner  domain.VoiceLifecycleCleaner
 }
 
-// NewGuildService constructs a GuildService with optional presence, subscription, and event publisher hooks.
+// NewGuildService khởi tạo service quản lý server, thành viên và phân quyền.
 func NewGuildService(
 	guilds domain.GuildRepository,
 	presence domain.PresenceReader,
@@ -56,23 +56,23 @@ func NewGuildService(
 	}
 }
 
-// WithMedia enables validated guild icon uploads and cleanup via MediaService.
+// WithMedia gắn MediaService để hỗ trợ tải lên và dọn icon server cũ.
 func (s *GuildService) WithMedia(media *MediaService) *GuildService {
 	s.media = media
 	return s
 }
 
-// MaxIconBytes returns the maximum allowed guild icon upload size in bytes.
+// MaxIconBytes trả về giới hạn dung lượng icon server theo byte.
 func (s *GuildService) MaxIconBytes() int64 {
 	return s.media.MaxBytes()
 }
 
-// WithVoiceCleaner attaches a voice cleanup coordinator for guild deletion and leave events.
+// WithVoiceCleaner gắn bộ dọn trạng thái voice khi xóa guild hoặc có thành viên rời đi.
 func (s *GuildService) WithVoiceCleaner(cleaner domain.VoiceLifecycleCleaner) *GuildService {
 	s.voiceCleaner = cleaner
 	return s
 }
-// CreateGuild creates a guild together with its default #general text channel and owner membership.
+// CreateGuild tạo server mới kèm kênh #general và vai trò owner trong một DB transaction rồi subscribe WS.
 func (s *GuildService) CreateGuild(ctx context.Context, ownerID uuid.UUID, input CreateGuildInput) (*domain.Guild, error) {
 	name, err := validateGuildName(input.Name)
 	if err != nil {
@@ -121,12 +121,12 @@ func (s *GuildService) CreateGuild(ctx context.Context, ownerID uuid.UUID, input
 	return guild, nil
 }
 
-// ListMyGuilds returns all guilds that userID is a member of.
+// ListMyGuilds trả về danh sách server mà userID đang tham gia.
 func (s *GuildService) ListMyGuilds(ctx context.Context, userID uuid.UUID) ([]domain.Guild, error) {
 	return s.guilds.ListByUser(ctx, userID)
 }
 
-// GetGuild returns guild details when userID is a member of guildID.
+// GetGuild lấy chi tiết server sau khi xác minh userID là thành viên.
 func (s *GuildService) GetGuild(ctx context.Context, userID, guildID uuid.UUID) (*domain.Guild, error) {
 	guild, _, err := loadGuildAndMember(ctx, s.guilds, userID, guildID)
 	if err != nil {
@@ -135,7 +135,7 @@ func (s *GuildService) GetGuild(ctx context.Context, userID, guildID uuid.UUID) 
 	return guild, nil
 }
 
-// UpdateGuild updates guild name and/or iconUrl; only the guild owner is permitted.
+// UpdateGuild cập nhật tên/icon server (chỉ owner), dọn icon cũ best-effort và phát GUILD_UPDATE.
 func (s *GuildService) UpdateGuild(ctx context.Context, userID, guildID uuid.UUID, input UpdateGuildInput) (*domain.Guild, error) {
 	existing, member, err := loadGuildAndMember(ctx, s.guilds, userID, guildID)
 	if err != nil {
@@ -178,7 +178,7 @@ func (s *GuildService) UpdateGuild(ctx context.Context, userID, guildID uuid.UUI
 	return updated, nil
 }
 
-// UploadGuildIcon validates and stores a new guild icon; only the guild owner is permitted.
+// UploadGuildIcon tải icon mới (chỉ owner, rollback object nếu DB lỗi), xóa icon cũ và phát GUILD_UPDATE.
 func (s *GuildService) UploadGuildIcon(ctx context.Context, userID, guildID uuid.UUID, data []byte) (*domain.Guild, error) {
 	if s.media == nil {
 		return nil, domain.NewError(domain.ErrValidation, "VALIDATION_ERROR", "guild icon uploads are not enabled")
@@ -214,7 +214,7 @@ func (s *GuildService) UploadGuildIcon(ctx context.Context, userID, guildID uuid
 	return updated, nil
 }
 
-// DeleteGuild deletes a guild; only the guild owner is permitted.
+// DeleteGuild xóa server (chỉ owner), dọn trạng thái voice rồi phát GUILD_DELETE.
 func (s *GuildService) DeleteGuild(ctx context.Context, userID, guildID uuid.UUID) error {
 	_, member, err := loadGuildAndMember(ctx, s.guilds, userID, guildID)
 	if err != nil {
@@ -234,7 +234,7 @@ func (s *GuildService) DeleteGuild(ctx context.Context, userID, guildID uuid.UUI
 	return nil
 }
 
-// ListMembers returns all members of guildID enriched with best-effort online status.
+// ListMembers trả danh sách thành viên server kèm cờ online best-effort từ Redis presence.
 func (s *GuildService) ListMembers(ctx context.Context, userID, guildID uuid.UUID) ([]domain.GuildMember, error) {
 	if _, _, err := loadGuildAndMember(ctx, s.guilds, userID, guildID); err != nil {
 		return nil, err
@@ -260,7 +260,7 @@ func (s *GuildService) ListMembers(ctx context.Context, userID, guildID uuid.UUI
 	return members, nil
 }
 
-// UpdateMemberRole updates targetUserID's role in guildID or atomically transfers ownership when newRole is owner.
+// UpdateMemberRole đổi vai trò admin/member hoặc chuyển quyền owner nguyên tử (chỉ owner) và phát GUILD_MEMBER_UPDATE.
 func (s *GuildService) UpdateMemberRole(
 	ctx context.Context,
 	actorID, guildID, targetUserID uuid.UUID,
@@ -312,8 +312,8 @@ func (s *GuildService) UpdateMemberRole(
 	return updated, nil
 }
 
-// LeaveGuild removes userID from guildID and unsubscribes active WebSocket sessions (ADR-007).
-// Guild owners are blocked with 403 FORBIDDEN (ADR-006).
+// LeaveGuild cho thành viên rời server, dọn voice, gọi Hub.Unsubscribe (ADR-007) và phát GUILD_MEMBER_REMOVE.
+// Chủ server (owner) bị chặn 403 FORBIDDEN (ADR-006).
 func (s *GuildService) LeaveGuild(ctx context.Context, userID, guildID uuid.UUID) error {
 	_, member, err := loadGuildAndMember(ctx, s.guilds, userID, guildID)
 	if err != nil {
@@ -339,6 +339,7 @@ func (s *GuildService) LeaveGuild(ctx context.Context, userID, guildID uuid.UUID
 	return nil
 }
 
+// loadGuildAndMember kiểm tra guild tồn tại và trả về tư cách thành viên (đổi ErrNotFound thành 403 FORBIDDEN).
 func loadGuildAndMember(
 	ctx context.Context,
 	guilds domain.GuildRepository,

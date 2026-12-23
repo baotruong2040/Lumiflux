@@ -39,7 +39,7 @@ type MinIOStore struct {
 
 var _ domain.ObjectStore = (*MinIOStore)(nil)
 
-// NewMinIOStore constructs a path-style S3/MinIO ObjectStore client.
+// NewMinIOStore tạo client MinIO/S3 kiểu path-style dùng chữ ký AWS SigV4 thuần Go stdlib.
 func NewMinIOStore(endpoint, accessKey, secretKey, bucket string, useSSL bool) (*MinIOStore, error) {
 	ep := strings.TrimSpace(endpoint)
 	ep = strings.TrimPrefix(ep, "http://")
@@ -81,7 +81,8 @@ func (s *MinIOStore) objectURL(key string) string {
 	return fmt.Sprintf("%s://%s/%s/%s", s.scheme(), s.endpoint, encodedBucket, awsURIEncode(strings.TrimPrefix(key, "/"), false))
 }
 
-// EnsureBucket verifies bucket exists via HEAD and creates it with PUT if missing.
+// EnsureBucket kiểm tra bucket bằng HEAD và tạo mới bằng PUT nếu chưa tồn tại.
+// Chấp nhận lỗi 409 BucketAlreadyOwnedByYou/Exists khi nhiều instance khởi động đồng thời.
 func (s *MinIOStore) EnsureBucket(ctx context.Context) error {
 	headReq, err := s.newSignedRequest(ctx, http.MethodHead, s.objectURL(""), "", nil)
 	if err != nil {
@@ -125,7 +126,7 @@ func (s *MinIOStore) EnsureBucket(ctx context.Context) error {
 	return fmt.Errorf("create minio bucket status %d: %s", putResp.StatusCode, strings.TrimSpace(string(body)))
 }
 
-// PutObject uploads data to MinIO under s.bucket/key.
+// PutObject tải dữ liệu nhị phân lên bucket MinIO tại khóa key bằng request đã ký SigV4.
 func (s *MinIOStore) PutObject(ctx context.Context, key, contentType string, data []byte) error {
 	if strings.TrimSpace(key) == "" {
 		return fmt.Errorf("storage key cannot be empty")
@@ -146,7 +147,7 @@ func (s *MinIOStore) PutObject(ctx context.Context, key, contentType string, dat
 	return nil
 }
 
-// GetObject downloads key from MinIO and returns its stream, Content-Type, and Content-Length.
+// GetObject tải tệp từ MinIO và trả về luồng đọc, Content-Type cùng Content-Length.
 func (s *MinIOStore) GetObject(ctx context.Context, key string) (io.ReadCloser, string, int64, error) {
 	if strings.TrimSpace(key) == "" {
 		return nil, "", 0, fmt.Errorf("storage key cannot be empty")
@@ -171,7 +172,7 @@ func (s *MinIOStore) GetObject(ctx context.Context, key string) (io.ReadCloser, 
 	return resp.Body, resp.Header.Get("Content-Type"), resp.ContentLength, nil
 }
 
-// DeleteObject removes key from MinIO.
+// DeleteObject xóa tệp trên MinIO, coi 404 như đã xóa thành công (idempotent).
 func (s *MinIOStore) DeleteObject(ctx context.Context, key string) error {
 	if strings.TrimSpace(key) == "" {
 		return fmt.Errorf("storage key cannot be empty")
@@ -192,7 +193,7 @@ func (s *MinIOStore) DeleteObject(ctx context.Context, key string) error {
 	return fmt.Errorf("delete minio object status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 }
 
-// PresignPut generates a short-lived SigV4 query-authenticated PUT URL targeting key.
+// PresignPut tạo URL PUT có chữ ký SigV4 ngắn hạn (mặc định 5 phút) để client tải ảnh trực tiếp lên MinIO.
 func (s *MinIOStore) PresignPut(_ context.Context, key, _ string, expiry time.Duration) (string, error) {
 	if strings.TrimSpace(key) == "" {
 		return "", fmt.Errorf("storage key cannot be empty")
@@ -245,6 +246,7 @@ func (s *MinIOStore) PresignPut(_ context.Context, key, _ string, expiry time.Du
 	return u.String(), nil
 }
 
+// newSignedRequest xây dựng HTTP request kèm header Authorization chuẩn AWS4-HMAC-SHA256.
 func (s *MinIOStore) newSignedRequest(
 	ctx context.Context,
 	method string,
@@ -332,6 +334,7 @@ func (s *MinIOStore) newSignedRequest(
 	return req, nil
 }
 
+// signingKey dẫn xuất khóa ký theo chuỗi HMAC ngày, vùng, dịch vụ s3 và aws4_request.
 func (s *MinIOStore) signingKey(dateStamp string) []byte {
 	kDate := hmacSHA256([]byte("AWS4"+s.secretKey), []byte(dateStamp))
 	kRegion := hmacSHA256(kDate, []byte(s.region))
@@ -350,6 +353,7 @@ func sha256Hex(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// canonicalizeQuery sắp xếp và encode tham số query theo chuẩn SigV4 để khớp chữ ký với MinIO/S3.
 func canonicalizeQuery(q url.Values) string {
 	if len(q) == 0 {
 		return ""
@@ -372,6 +376,7 @@ func canonicalizeQuery(q url.Values) string {
 	return strings.Join(parts, "&")
 }
 
+// awsURIEncode mã hóa URI chuẩn RFC 3986 theo yêu cầu SigV4, giữ nguyên dấu / khi encodeSlash là false.
 func awsURIEncode(input string, encodeSlash bool) string {
 	var b strings.Builder
 	for i := 0; i < len(input); i++ {

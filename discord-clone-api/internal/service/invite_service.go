@@ -38,7 +38,7 @@ type InviteService struct {
 	now           func() time.Time
 }
 
-// NewInviteService constructs an InviteService.
+// NewInviteService khởi tạo service tạo và chấp nhận mã mời vào server.
 func NewInviteService(
 	guilds domain.GuildRepository,
 	invites domain.InviteRepository,
@@ -60,7 +60,8 @@ func NewInviteService(
 	}
 }
 
-// CreateInvite creates a shareable invite code for guildID; any guild member is permitted (ADR-005).
+// CreateInvite tạo mã mời 8 ký tự (thử lại tối đa 5 lần nếu trùng) cho mọi thành viên server (ADR-005).
+// Mặc định hết hạn sau 7 ngày và không giới hạn lượt dùng.
 func (s *InviteService) CreateInvite(ctx context.Context, userID, guildID uuid.UUID, input CreateInviteInput) (*domain.Invite, error) {
 	if _, _, err := loadGuildAndMember(ctx, s.guilds, userID, guildID); err != nil {
 		return nil, err
@@ -110,7 +111,7 @@ func (s *InviteService) CreateInvite(ctx context.Context, userID, guildID uuid.U
 	return nil, domain.NewError(domain.ErrInternal, "INTERNAL_ERROR", "failed to allocate a unique invite code")
 }
 
-// AcceptInvite validates and consumes an invite code, adding userID to the guild and subscribing sessions.
+// AcceptInvite tiêu thụ mã mời qua transaction FOR UPDATE, subscribe WebSocket và phát GUILD_MEMBER_ADD.
 func (s *InviteService) AcceptInvite(ctx context.Context, userID uuid.UUID, code string) (*domain.Guild, error) {
 	trimmed := strings.TrimSpace(code)
 	if trimmed == "" || len(trimmed) > 12 {
@@ -129,6 +130,7 @@ func (s *InviteService) AcceptInvite(ctx context.Context, userID uuid.UUID, code
 	return guild, nil
 }
 
+// generateInviteCode sinh mã chữ-số an toàn mật mã bằng crypto/rand.
 func generateInviteCode(length int) (string, error) {
 	maxIdx := big.NewInt(int64(len(inviteAlphabet)))
 	out := make([]byte, length)

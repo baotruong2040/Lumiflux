@@ -25,7 +25,7 @@ type ChannelController struct {
 	extractUserID UserIDExtractor
 }
 
-// NewChannelController constructs a ChannelController.
+// NewChannelController khởi tạo controller CRUD kênh trong server.
 func NewChannelController(channels ChannelUseCase, extractUserID UserIDExtractor) *ChannelController {
 	return &ChannelController{
 		channels:      channels,
@@ -33,7 +33,7 @@ func NewChannelController(channels ChannelUseCase, extractUserID UserIDExtractor
 	}
 }
 
-// List handles GET /api/v1/guilds/:guildId/channels.
+// List xử lý GET /api/v1/guilds/:guildId/channels liệt kê kênh của server.
 func (ctrl *ChannelController) List(c *gin.Context) {
 	userID, guildID, ok := ctrl.requireUserAndUUIDParam(c, "guildId")
 	if !ok {
@@ -49,7 +49,7 @@ func (ctrl *ChannelController) List(c *gin.Context) {
 	c.JSON(http.StatusOK, dto.ToChannelResponses(channels))
 }
 
-// Create handles POST /api/v1/guilds/:guildId/channels.
+// Create xử lý POST /api/v1/guilds/:guildId/channels tạo kênh text hoặc voice (chỉ owner/admin).
 func (ctrl *ChannelController) Create(c *gin.Context) {
 	userID, guildID, ok := ctrl.requireUserAndUUIDParam(c, "guildId")
 	if !ok {
@@ -75,7 +75,7 @@ func (ctrl *ChannelController) Create(c *gin.Context) {
 	c.JSON(http.StatusCreated, dto.ToChannelResponse(*ch))
 }
 
-// Update handles PATCH /api/v1/channels/:channelId.
+// Update xử lý PATCH /api/v1/channels/:channelId cập nhật tên hoặc topic kênh.
 func (ctrl *ChannelController) Update(c *gin.Context) {
 	userID, channelID, ok := ctrl.requireUserAndUUIDParam(c, "channelId")
 	if !ok {
@@ -101,7 +101,7 @@ func (ctrl *ChannelController) Update(c *gin.Context) {
 	c.JSON(http.StatusOK, dto.ToChannelResponse(*ch))
 }
 
-// Delete handles DELETE /api/v1/channels/:channelId.
+// Delete xử lý DELETE /api/v1/channels/:channelId xóa kênh và trả 204.
 func (ctrl *ChannelController) Delete(c *gin.Context) {
 	userID, channelID, ok := ctrl.requireUserAndUUIDParam(c, "channelId")
 	if !ok {

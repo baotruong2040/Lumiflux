@@ -18,7 +18,7 @@ type TicketService struct {
 	ttl     time.Duration
 }
 
-// NewTicketService constructs a TicketService with the given store and ticket TTL.
+// NewTicketService khởi tạo service cấp và tiêu thụ vé WebSocket dùng một lần (ADR-004).
 func NewTicketService(tickets domain.TicketStore, ttl time.Duration) *TicketService {
 	return &TicketService{
 		tickets: tickets,
@@ -26,7 +26,7 @@ func NewTicketService(tickets domain.TicketStore, ttl time.Duration) *TicketServ
 	}
 }
 
-// IssueTicket creates a random opaque ticket bound to userID for WebSocket connection upgrade.
+// IssueTicket sinh 24 byte ngẫu nhiên (crypto/rand), encode RawURLEncoding và lưu Redis theo TTL ngắn (30s).
 func (s *TicketService) IssueTicket(ctx context.Context, userID uuid.UUID) (string, error) {
 	if userID == uuid.Nil {
 		return "", domain.NewError(domain.ErrUnauthorized, "UNAUTHORIZED", "authentication required")
@@ -44,7 +44,7 @@ func (s *TicketService) IssueTicket(ctx context.Context, userID uuid.UUID) (stri
 	return ticket, nil
 }
 
-// ConsumeTicket validates and atomically consumes a single-use WebSocket upgrade ticket.
+// ConsumeTicket cắt khoảng trắng và gọi GETDEL tiêu thụ vé nguyên tử, từ chối nếu thiếu hoặc hết hạn.
 func (s *TicketService) ConsumeTicket(ctx context.Context, rawTicket string) (uuid.UUID, error) {
 	ticket := strings.TrimSpace(rawTicket)
 	if ticket == "" {

@@ -24,6 +24,8 @@ import (
 	"github.com/truong/discord-clone-api/pkg/logger"
 )
 
+// main khởi tạo hạ tầng (Postgres, Redis, ObjectStore, Hub, Subscriber), gắn route và chạy HTTP server.
+// Khi nhận SIGINT/SIGTERM sẽ dừng Hub, Subscriber và HTTP server theo ShutdownTimeout.
 func main() {
 	cfg, err := config.Load()
 	if err != nil {

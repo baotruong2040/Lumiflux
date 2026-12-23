@@ -34,6 +34,7 @@ type wsClientHandle struct {
 	userID string
 }
 
+// doJSON gửi request HTTP JSON, kiểm tra đúng mã trạng thái mong đợi và giải mã phản hồi vào out nếu khác nil.
 func doJSON(client *http.Client, method, url, token string, body any, wantStatus int, out any) error {
 	var buf bytes.Buffer
 	if body != nil {
@@ -65,6 +66,7 @@ func doJSON(client *http.Client, method, url, token string, body any, wantStatus
 	return nil
 }
 
+// percentile tính phân vị p (0 đến 100) trên lát độ trễ đã sắp xếp tăng dần.
 func percentile(sorted []float64, p float64) float64 {
 	if len(sorted) == 0 {
 		return 0
@@ -79,6 +81,7 @@ func percentile(sorted []float64, p float64) float64 {
 	return sorted[idx]
 }
 
+// main chạy benchmark broadcast WebSocket với N client đồng thời, đo p50/p95/p99 và tự dọn dữ liệu sau khi xong.
 func main() {
 	apiURL := flag.String("api", "http://127.0.0.1:8080", "Base HTTP API URL")
 	wsURL := flag.String("ws", "ws://127.0.0.1:8080", "Base WebSocket URL")

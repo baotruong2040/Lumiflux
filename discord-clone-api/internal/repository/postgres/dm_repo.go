@@ -21,12 +21,13 @@ type DMRepository struct {
 
 var _ domain.DMRepository = (*DMRepository)(nil)
 
-// NewDMRepository constructs a DMRepository backed by pool.
+// NewDMRepository khởi tạo repository quản lý hội thoại DM 1-1.
 func NewDMRepository(pool *pgxpool.Pool) *DMRepository {
 	return &DMRepository{pool: pool}
 }
 
-// FindOrCreateDM atomically looks up an existing 1-1 DM channel between userA and userB or creates one.
+// FindOrCreateDM dùng pg_advisory_xact_lock theo cặp user đã sắp xếp để chống tạo trùng DM khi gọi đồng thời.
+// Trả về cờ true nếu vừa tạo thread mới, false nếu đã tồn tại.
 func (r *DMRepository) FindOrCreateDM(
 	ctx context.Context,
 	userA, userB uuid.UUID,
@@ -150,7 +151,7 @@ func (r *DMRepository) FindOrCreateDM(
 	}, true, nil
 }
 
-// ListByUser returns all 1-1 DM channels joined by userID ordered by latest message timestamp descending.
+// ListByUser liệt kê các hội thoại DM 1-1 của userID, sắp xếp theo thời gian tin nhắn gần nhất giảm dần.
 func (r *DMRepository) ListByUser(ctx context.Context, userID uuid.UUID) ([]domain.DMChannel, error) {
 	const query = `
 		SELECT
@@ -204,7 +205,7 @@ func (r *DMRepository) ListByUser(ctx context.Context, userID uuid.UUID) ([]doma
 	return dms, nil
 }
 
-// IsParticipant reports whether userID is registered as a participant in DM channelID.
+// IsParticipant kiểm tra userID có thuộc hội thoại DM channelID hay không.
 func (r *DMRepository) IsParticipant(ctx context.Context, channelID, userID uuid.UUID) (bool, error) {
 	const query = `SELECT EXISTS (SELECT 1 FROM dm_participants WHERE channel_id = $1 AND user_id = $2)`
 	var exists bool
@@ -214,7 +215,7 @@ func (r *DMRepository) IsParticipant(ctx context.Context, channelID, userID uuid
 	return exists, nil
 }
 
-// ListParticipantIDs returns all user IDs belonging to DM channelID.
+// ListParticipantIDs trả về danh sách userID trong hội thoại DM để phát sự kiện realtime.
 func (r *DMRepository) ListParticipantIDs(ctx context.Context, channelID uuid.UUID) ([]uuid.UUID, error) {
 	const query = `
 		SELECT user_id

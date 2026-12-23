@@ -8,7 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// NewPool creates a configured pgxpool.Pool and verifies database connectivity.
+// NewPool tạo pgxpool (2 đến 20 kết nối) và ping kiểm tra kết nối PostgreSQL khi khởi động.
 func NewPool(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
@@ -41,12 +41,12 @@ type PoolHealthChecker struct {
 	pool *pgxpool.Pool
 }
 
-// NewHealthChecker creates a PostgreSQL health checker backed by pool.
+// NewHealthChecker tạo bộ kiểm tra readiness cho PostgreSQL từ pool.
 func NewHealthChecker(pool *pgxpool.Pool) *PoolHealthChecker {
 	return &PoolHealthChecker{pool: pool}
 }
 
-// Ping verifies that PostgreSQL responds within ctx.
+// Ping kiểm tra PostgreSQL còn phản hồi trong thời hạn ctx.
 func (h *PoolHealthChecker) Ping(ctx context.Context) error {
 	return h.pool.Ping(ctx)
 }

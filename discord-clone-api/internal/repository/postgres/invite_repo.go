@@ -18,12 +18,12 @@ type InviteRepository struct {
 	pool *pgxpool.Pool
 }
 
-// NewInviteRepository constructs an InviteRepository backed by pool.
+// NewInviteRepository khởi tạo repository quản lý bảng invites.
 func NewInviteRepository(pool *pgxpool.Pool) *InviteRepository {
 	return &InviteRepository{pool: pool}
 }
 
-// Create inserts a new invite row and populates CreatedAt from the database.
+// Create lưu mã mời mới và ánh xạ trùng mã (23505) sang INVITE_CODE_CONFLICT.
 func (r *InviteRepository) Create(ctx context.Context, invite *domain.Invite) error {
 	const query = `
 		INSERT INTO invites (code, guild_id, created_by, max_uses, uses, expires_at)
@@ -50,7 +50,8 @@ func (r *InviteRepository) Create(ctx context.Context, invite *domain.Invite) er
 	return nil
 }
 
-// Accept validates and consumes an invite code in a single transaction, adding userID as a member.
+// Accept khóa dòng mã mời bằng SELECT ... FOR UPDATE để chống vượt max_uses khi nhiều người dùng đồng thời.
+// Kiểm tra hạn, lượt dùng, trùng thành viên, tăng uses và chèn guild_members trong một transaction.
 func (r *InviteRepository) Accept(ctx context.Context, code string, userID uuid.UUID, now time.Time) (*domain.Guild, *domain.GuildMember, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {

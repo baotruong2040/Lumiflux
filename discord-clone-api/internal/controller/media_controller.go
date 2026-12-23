@@ -18,12 +18,12 @@ type MediaController struct {
 	media MediaUseCase
 }
 
-// NewMediaController constructs a MediaController.
+// NewMediaController khởi tạo controller phục vụ avatar user và icon server.
 func NewMediaController(media MediaUseCase) *MediaController {
 	return &MediaController{media: media}
 }
 
-// Serve handles GET /api/v1/media/:kind/:ownerId/:filename.
+// Serve xử lý GET /api/v1/media/:kind/:ownerId/:filename kèm cache immutable và header chống XSS (ADR-016).
 func (ctrl *MediaController) Serve(c *gin.Context) {
 	rc, contentType, size, err := ctrl.media.GetMedia(
 		c.Request.Context(),

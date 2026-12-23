@@ -29,7 +29,7 @@ type AttachmentController struct {
 	extractUserID UserIDExtractor
 }
 
-// NewAttachmentController constructs an AttachmentController.
+// NewAttachmentController khởi tạo controller tải lên và stream tệp ảnh đính kèm.
 func NewAttachmentController(attachments AttachmentUseCase, extractUserID UserIDExtractor) *AttachmentController {
 	return &AttachmentController{
 		attachments:   attachments,
@@ -37,7 +37,7 @@ func NewAttachmentController(attachments AttachmentUseCase, extractUserID UserID
 	}
 }
 
-// Upload handles POST /api/v1/channels/:channelId/attachments (multipart form field "file").
+// Upload xử lý POST /api/v1/channels/:channelId/attachments (multipart field "file", giới hạn kích thước).
 func (ctrl *AttachmentController) Upload(c *gin.Context) {
 	userID, ok := ctrl.extractUserID(c)
 	if !ok {
@@ -94,7 +94,7 @@ func (ctrl *AttachmentController) Upload(c *gin.Context) {
 	c.JSON(http.StatusCreated, dto.ToAttachmentResponse(*att))
 }
 
-// Presign handles POST /api/v1/channels/:channelId/attachments/presign.
+// Presign xử lý POST /api/v1/channels/:channelId/attachments/presign cấp URL upload trực tiếp hoặc cục bộ.
 func (ctrl *AttachmentController) Presign(c *gin.Context) {
 	userID, ok := ctrl.extractUserID(c)
 	if !ok {
@@ -127,7 +127,7 @@ func (ctrl *AttachmentController) Presign(c *gin.Context) {
 	})
 }
 
-// CompleteUpload handles PUT /api/v1/attachments/:attachmentId/upload for local storage presigned targets.
+// CompleteUpload xử lý PUT /api/v1/attachments/:attachmentId/upload hoàn tất upload khi dùng LocalStore.
 func (ctrl *AttachmentController) CompleteUpload(c *gin.Context) {
 	userID, ok := ctrl.extractUserID(c)
 	if !ok {
@@ -161,7 +161,7 @@ func (ctrl *AttachmentController) CompleteUpload(c *gin.Context) {
 	c.JSON(http.StatusOK, dto.ToAttachmentResponse(*att))
 }
 
-// Content handles GET /api/v1/attachments/:attachmentId/content safely streaming validated media.
+// Content xử lý GET /api/v1/attachments/:attachmentId/content kèm header nosniff và CSP default-src 'none'.
 func (ctrl *AttachmentController) Content(c *gin.Context) {
 	attachmentID, err := uuid.Parse(c.Param("attachmentId"))
 	if err != nil {

@@ -49,7 +49,7 @@ type Client struct {
 	pongWait      time.Duration
 }
 
-// NewClient constructs a WebSocket-backed Client for use with Hub.Register.
+// NewClient khởi tạo phiên WebSocket với buffer gửi 256 frame và sessionID riêng.
 func NewClient(
 	hub *Hub,
 	userID uuid.UUID,
@@ -93,32 +93,32 @@ func NewClient(
 	}
 }
 
-// NewFakeClient constructs a socketless Client whose Send() channel can be drained or left full in tests/benchmarks.
+// NewFakeClient tạo client không cần socket thật để phục vụ unit test và benchmark fanout.
 func NewFakeClient(hub *Hub, userID uuid.UUID, initialGuildIDs []uuid.UUID) *Client {
 	return NewClient(hub, userID, initialGuildIDs, nil, ClientOptions{})
 }
 
-// UserID returns the authenticated user identifier owning this client session.
+// UserID trả về UUID người dùng sở hữu phiên WebSocket này.
 func (c *Client) UserID() uuid.UUID {
 	return c.userID
 }
 
-// SessionID returns the unique WebSocket session identifier for this connection.
+// SessionID trả về định danh phiên WebSocket duy nhất (dùng phân biệt nhiều tab).
 func (c *Client) SessionID() uuid.UUID {
 	return c.sessionID
 }
 
-// Send returns the read-only outbound frame channel for test and benchmark consumers.
+// Send trả về channel chỉ đọc các frame đầu ra cho test/benchmark.
 func (c *Client) Send() <-chan []byte {
 	return c.send
 }
 
-// Done returns a channel closed when the hub evicts or unregisters this client.
+// Done trả về channel đóng lại khi Hub ngắt hoặc hủy đăng ký client.
 func (c *Client) Done() <-chan struct{} {
 	return c.stopCh
 }
 
-// CloseCode returns the WebSocket close code recorded by Hub on eviction, or 0 if not closed.
+// CloseCode trả về mã đóng WebSocket do Hub ghi nhận (4002, 1001, 1000) hoặc 0 nếu chưa đóng.
 func (c *Client) CloseCode() int {
 	info := c.closeInfo.Load()
 	if info == nil {
@@ -127,6 +127,7 @@ func (c *Client) CloseCode() int {
 	return info.code
 }
 
+// signalStop ghi nhận mã đóng đầu tiên (CompareAndSwap) và đóng stopCh đúng một lần.
 func (c *Client) signalStop(code int, reason string) {
 	if code > 0 {
 		c.closeInfo.CompareAndSwap(nil, &closeInfo{code: code, reason: reason})
@@ -136,6 +137,8 @@ func (c *Client) signalStop(code int, reason string) {
 	})
 }
 
+// readPump đọc frame từ socket, gia hạn deadline theo pong/HEARTBEAT và chuyển sự kiện sang Hub.
+// Khi thoát sẽ tự Unregister client và đóng socket.
 func (c *Client) readPump() {
 	defer func() {
 		c.hub.Unregister(c)
@@ -177,6 +180,7 @@ func (c *Client) readPump() {
 	}
 }
 
+// writePump lấy frame từ c.send gửi ra socket; ưu tiên tín hiệu stopCh trước để đóng ngay khi shutdown/evict.
 func (c *Client) writePump() {
 	defer func() {
 		if c.conn != nil {
@@ -211,6 +215,7 @@ func (c *Client) writePump() {
 	}
 }
 
+// writeCloseFrame gửi control frame đóng WebSocket kèm mã đóng và lý do (timeout 1s).
 func (c *Client) writeCloseFrame() {
 	if c.conn == nil {
 		return

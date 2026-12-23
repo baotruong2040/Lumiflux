@@ -33,7 +33,7 @@ type VoiceService struct {
 
 var _ domain.VoiceLifecycleCleaner = (*VoiceService)(nil)
 
-// BuildICEServers constructs domain ICE server entries from configured URLs and optional TURN credentials.
+// BuildICEServers dựng danh sách STUN/TURN từ biến môi trường; chỉ gắn credential cho URL turn:/turns:.
 func BuildICEServers(urls []string, turnUsername, turnCredential string) []domain.ICEServer {
 	if len(urls) == 0 {
 		return nil
@@ -57,7 +57,7 @@ func BuildICEServers(urls []string, turnUsername, turnCredential string) []domai
 	return out
 }
 
-// NewVoiceService constructs a VoiceService with safe defaults.
+// NewVoiceService khởi tạo service kênh thoại (mặc định tối đa 16 người, TTL state 90s).
 func NewVoiceService(
 	guilds domain.GuildRepository,
 	channels domain.ChannelRepository,
@@ -99,7 +99,7 @@ func NewVoiceService(
 	}
 }
 
-// ICEServers returns a defensive copy of the configured STUN/TURN ICE server list.
+// ICEServers trả bản sao danh sách STUN/TURN để tránh caller sửa nhầm slice gốc.
 func (s *VoiceService) ICEServers() []domain.ICEServer {
 	out := make([]domain.ICEServer, len(s.iceServers))
 	for i, srv := range s.iceServers {
@@ -112,7 +112,7 @@ func (s *VoiceService) ICEServers() []domain.ICEServer {
 	return out
 }
 
-// ListGuildVoiceStates returns active voice states for guildID after verifying guild membership.
+// ListGuildVoiceStates trả trạng thái các phòng thoại trong guild và ICE servers sau khi xác minh thành viên.
 func (s *VoiceService) ListGuildVoiceStates(
 	ctx context.Context,
 	userID, guildID uuid.UUID,
@@ -127,7 +127,7 @@ func (s *VoiceService) ListGuildVoiceStates(
 	return states, s.ICEServers(), nil
 }
 
-// JoinChannel places userID (under sessionID) into voice channelID, switching cleanly from any prior channel.
+// JoinChannel đưa user vào kênh thoại (giới hạn maxParticipants), xử lý chuyển phòng và phát VOICE_STATE_UPDATE.
 func (s *VoiceService) JoinChannel(
 	ctx context.Context,
 	userID, sessionID, channelID uuid.UUID,
@@ -234,7 +234,7 @@ func (s *VoiceService) JoinChannel(
 	}, nil
 }
 
-// LeaveChannel removes userID from voice if owned by sessionID (or unconditionally when sessionID is nil).
+// LeaveChannel chỉ rời phòng thoại nếu sessionID khớp phiên đang hoạt động (tránh tab khác làm mất voice).
 func (s *VoiceService) LeaveChannel(ctx context.Context, userID, sessionID uuid.UUID) error {
 	cur, err := s.states.GetUserState(ctx, userID)
 	if err != nil || cur == nil {
@@ -252,7 +252,7 @@ func (s *VoiceService) LeaveChannel(ctx context.Context, userID, sessionID uuid.
 	return nil
 }
 
-// UpdateState updates selfMute / selfDeaf for userID's active voice session.
+// UpdateState cập nhật selfMute/selfDeaf cho phiên voice hiện tại và phát VOICE_STATE_UPDATE.
 func (s *VoiceService) UpdateState(
 	ctx context.Context,
 	userID, sessionID uuid.UUID,
@@ -280,7 +280,7 @@ func (s *VoiceService) UpdateState(
 	return nil
 }
 
-// HandleSpeaking validates session ownership and broadcasts VOICE_SPEAKING onto the guild channel.
+// HandleSpeaking kiểm tra phiên sở hữu và kênh khớp trước khi phát VOICE_SPEAKING.
 func (s *VoiceService) HandleSpeaking(
 	ctx context.Context,
 	userID, sessionID, channelID uuid.UUID,
@@ -300,7 +300,7 @@ func (s *VoiceService) HandleSpeaking(
 	return nil
 }
 
-// RelaySignal validates peer co-presence inside channelID and forwards WebRTC SDP/ICE payloads.
+// RelaySignal xác minh cả người gửi và người nhận cùng ở channelID rồi chuyển tiếp SDP offer/answer hoặc ICE candidate.
 func (s *VoiceService) RelaySignal(
 	ctx context.Context,
 	userID, sessionID, channelID, targetUserID uuid.UUID,
@@ -354,7 +354,7 @@ func (s *VoiceService) RelaySignal(
 	return nil
 }
 
-// HandleHeartbeat extends Redis voice TTL when sessionID owns userID's active voice session.
+// HandleHeartbeat gia hạn TTL trạng thái voice trên Redis khi heartbeat đến từ đúng sessionID.
 func (s *VoiceService) HandleHeartbeat(ctx context.Context, userID, sessionID uuid.UUID) {
 	if s.states == nil || userID == uuid.Nil {
 		return
@@ -372,7 +372,7 @@ func (s *VoiceService) HandleHeartbeat(ctx context.Context, userID, sessionID uu
 	}
 }
 
-// HandleSessionDisconnect clears voice occupancy only if the disconnected socket owns the active voice session.
+// HandleSessionDisconnect chỉ dọn phòng thoại nếu socket bị đóng chính là phiên đang giữ voice.
 func (s *VoiceService) HandleSessionDisconnect(ctx context.Context, userID, sessionID uuid.UUID) {
 	if s.states == nil || userID == uuid.Nil || sessionID == uuid.Nil {
 		return
@@ -395,7 +395,7 @@ func (s *VoiceService) HandleSessionDisconnect(ctx context.Context, userID, sess
 	}
 }
 
-// HandleChannelDelete evicts participants of a deleted voice channel and notifies guild members.
+// HandleChannelDelete đuổi mọi người khỏi kênh thoại bị xóa và phát VOICE_STATE_UPDATE rỗng.
 func (s *VoiceService) HandleChannelDelete(ctx context.Context, guildID, channelID uuid.UUID) {
 	if s.states == nil {
 		return
@@ -410,7 +410,7 @@ func (s *VoiceService) HandleChannelDelete(ctx context.Context, guildID, channel
 	}
 }
 
-// HandleGuildDelete evicts all voice states belonging to a deleted guild.
+// HandleGuildDelete dọn toàn bộ trạng thái voice của guild khi guild bị xóa.
 func (s *VoiceService) HandleGuildDelete(ctx context.Context, guildID uuid.UUID) {
 	if s.states == nil {
 		return
@@ -425,7 +425,7 @@ func (s *VoiceService) HandleGuildDelete(ctx context.Context, guildID uuid.UUID)
 	}
 }
 
-// HandleGuildMemberRemove clears voice occupancy if a departing member was inside guildID's voice rooms.
+// HandleGuildMemberRemove dọn trạng thái voice nếu thành viên vừa rời đang ở phòng thoại của guildID.
 func (s *VoiceService) HandleGuildMemberRemove(ctx context.Context, guildID, userID uuid.UUID) {
 	if s.states == nil {
 		return

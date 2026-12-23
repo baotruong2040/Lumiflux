@@ -25,7 +25,7 @@ type InviteController struct {
 	extractUserID UserIDExtractor
 }
 
-// NewInviteController constructs an InviteController.
+// NewInviteController khởi tạo controller tạo và chấp nhận mã mời vào server.
 func NewInviteController(invites InviteUseCase, extractUserID UserIDExtractor) *InviteController {
 	return &InviteController{
 		invites:       invites,
@@ -33,7 +33,7 @@ func NewInviteController(invites InviteUseCase, extractUserID UserIDExtractor) *
 	}
 }
 
-// Create handles POST /api/v1/guilds/:guildId/invites.
+// Create xử lý POST /api/v1/guilds/:guildId/invites; chấp nhận body rỗng (io.EOF) để dùng cấu hình mặc định.
 func (ctrl *InviteController) Create(c *gin.Context) {
 	userID, ok := ctrl.extractUserID(c)
 	if !ok {
@@ -66,7 +66,7 @@ func (ctrl *InviteController) Create(c *gin.Context) {
 	c.JSON(http.StatusCreated, dto.ToInviteResponse(*invite))
 }
 
-// Accept handles POST /api/v1/invites/:code/accept.
+// Accept xử lý POST /api/v1/invites/:code/accept đưa người gọi vào server qua mã mời.
 func (ctrl *InviteController) Accept(c *gin.Context) {
 	userID, ok := ctrl.extractUserID(c)
 	if !ok {

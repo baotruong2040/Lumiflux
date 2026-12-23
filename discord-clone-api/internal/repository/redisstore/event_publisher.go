@@ -46,7 +46,7 @@ var (
 	_ domain.VoiceEventPublisher    = (*EventPublisher)(nil)
 )
 
-// NewEventPublisher constructs a Redis Pub/Sub EventPublisher.
+// NewEventPublisher khởi tạo bộ phát sự kiện realtime qua Redis Pub/Sub.
 func NewEventPublisher(client *redis.Client, log *slog.Logger) *EventPublisher {
 	if log == nil {
 		log = slog.Default()
@@ -246,19 +246,19 @@ func toMessageCreatePayload(guildID *uuid.UUID, msg domain.Message) messageCreat
 	}
 }
 
-// PublishMessageCreate broadcasts MESSAGE_CREATE on guild:{guildID}.
+// PublishMessageCreate phát MESSAGE_CREATE lên kênh guild:{guildID}.
 func (p *EventPublisher) PublishMessageCreate(ctx context.Context, guildID uuid.UUID, msg domain.Message) {
 	gid := guildID
 	p.publish(ctx, guildID, "MESSAGE_CREATE", toMessageCreatePayload(&gid, msg))
 }
 
-// PublishDMMessageCreate broadcasts MESSAGE_CREATE onto each participant's user:{userID} channel.
+// PublishDMMessageCreate phát MESSAGE_CREATE lên kênh user:{userID} của từng người tham gia DM.
 func (p *EventPublisher) PublishDMMessageCreate(ctx context.Context, recipientUserIDs []uuid.UUID, msg domain.Message) {
 	payload := toMessageCreatePayload(nil, msg)
 	p.publishToUsers(ctx, recipientUserIDs, "MESSAGE_CREATE", payload)
 }
 
-// PublishMessageUpdate broadcasts MESSAGE_UPDATE on guild:{guildID}.
+// PublishMessageUpdate phát MESSAGE_UPDATE lên kênh guild:{guildID}.
 func (p *EventPublisher) PublishMessageUpdate(ctx context.Context, guildID uuid.UUID, msg domain.Message) {
 	gid := guildID
 	p.publish(ctx, guildID, "MESSAGE_UPDATE", messageUpdateEventData{
@@ -270,7 +270,7 @@ func (p *EventPublisher) PublishMessageUpdate(ctx context.Context, guildID uuid.
 	})
 }
 
-// PublishDMMessageUpdate broadcasts MESSAGE_UPDATE onto each participant's user:{userID} channel.
+// PublishDMMessageUpdate phát MESSAGE_UPDATE lên kênh user:{userID} của từng người tham gia DM.
 func (p *EventPublisher) PublishDMMessageUpdate(ctx context.Context, recipientUserIDs []uuid.UUID, msg domain.Message) {
 	p.publishToUsers(ctx, recipientUserIDs, "MESSAGE_UPDATE", messageUpdateEventData{
 		ID:        msg.ID,
@@ -281,7 +281,7 @@ func (p *EventPublisher) PublishDMMessageUpdate(ctx context.Context, recipientUs
 	})
 }
 
-// PublishMessageDelete broadcasts MESSAGE_DELETE on guild:{guildID}.
+// PublishMessageDelete phát MESSAGE_DELETE lên kênh guild:{guildID}.
 func (p *EventPublisher) PublishMessageDelete(ctx context.Context, guildID, channelID, messageID uuid.UUID) {
 	gid := guildID
 	p.publish(ctx, guildID, "MESSAGE_DELETE", messageDeleteEventData{
@@ -291,7 +291,7 @@ func (p *EventPublisher) PublishMessageDelete(ctx context.Context, guildID, chan
 	})
 }
 
-// PublishDMMessageDelete broadcasts MESSAGE_DELETE onto each participant's user:{userID} channel.
+// PublishDMMessageDelete phát MESSAGE_DELETE lên kênh user:{userID} của từng người tham gia DM.
 func (p *EventPublisher) PublishDMMessageDelete(ctx context.Context, recipientUserIDs []uuid.UUID, channelID, messageID uuid.UUID) {
 	p.publishToUsers(ctx, recipientUserIDs, "MESSAGE_DELETE", messageDeleteEventData{
 		ID:        messageID,
@@ -300,7 +300,7 @@ func (p *EventPublisher) PublishDMMessageDelete(ctx context.Context, recipientUs
 	})
 }
 
-// PublishMessageReactionAdd broadcasts MESSAGE_REACTION_ADD on guild:{guildID}.
+// PublishMessageReactionAdd phát MESSAGE_REACTION_ADD lên kênh guild:{guildID}.
 func (p *EventPublisher) PublishMessageReactionAdd(ctx context.Context, guildID, channelID, messageID, userID uuid.UUID, emoji string) {
 	gid := guildID
 	p.publish(ctx, guildID, "MESSAGE_REACTION_ADD", messageReactionEventData{
@@ -312,7 +312,7 @@ func (p *EventPublisher) PublishMessageReactionAdd(ctx context.Context, guildID,
 	})
 }
 
-// PublishDMMessageReactionAdd broadcasts MESSAGE_REACTION_ADD onto each participant's user:{userID} channel.
+// PublishDMMessageReactionAdd phát MESSAGE_REACTION_ADD lên kênh user:{userID} của từng người tham gia DM.
 func (p *EventPublisher) PublishDMMessageReactionAdd(ctx context.Context, recipientUserIDs []uuid.UUID, channelID, messageID, actorUserID uuid.UUID, emoji string) {
 	p.publishToUsers(ctx, recipientUserIDs, "MESSAGE_REACTION_ADD", messageReactionEventData{
 		ChannelID: channelID,
@@ -323,7 +323,7 @@ func (p *EventPublisher) PublishDMMessageReactionAdd(ctx context.Context, recipi
 	})
 }
 
-// PublishMessageReactionRemove broadcasts MESSAGE_REACTION_REMOVE on guild:{guildID}.
+// PublishMessageReactionRemove phát MESSAGE_REACTION_REMOVE lên kênh guild:{guildID}.
 func (p *EventPublisher) PublishMessageReactionRemove(ctx context.Context, guildID, channelID, messageID, userID uuid.UUID, emoji string) {
 	gid := guildID
 	p.publish(ctx, guildID, "MESSAGE_REACTION_REMOVE", messageReactionEventData{
@@ -335,7 +335,7 @@ func (p *EventPublisher) PublishMessageReactionRemove(ctx context.Context, guild
 	})
 }
 
-// PublishDMMessageReactionRemove broadcasts MESSAGE_REACTION_REMOVE onto each participant's user:{userID} channel.
+// PublishDMMessageReactionRemove phát MESSAGE_REACTION_REMOVE lên kênh user:{userID} của từng người tham gia DM.
 func (p *EventPublisher) PublishDMMessageReactionRemove(ctx context.Context, recipientUserIDs []uuid.UUID, channelID, messageID, actorUserID uuid.UUID, emoji string) {
 	p.publishToUsers(ctx, recipientUserIDs, "MESSAGE_REACTION_REMOVE", messageReactionEventData{
 		ChannelID: channelID,
@@ -346,22 +346,22 @@ func (p *EventPublisher) PublishDMMessageReactionRemove(ctx context.Context, rec
 	})
 }
 
-// PublishChannelCreate broadcasts CHANNEL_CREATE on guild:{guildID}.
+// PublishChannelCreate phát CHANNEL_CREATE lên kênh guild:{guildID}.
 func (p *EventPublisher) PublishChannelCreate(ctx context.Context, guildID uuid.UUID, ch domain.Channel) {
 	p.publish(ctx, guildID, "CHANNEL_CREATE", toChannelEventData(guildID, ch))
 }
 
-// PublishChannelUpdate broadcasts CHANNEL_UPDATE on guild:{guildID}.
+// PublishChannelUpdate phát CHANNEL_UPDATE lên kênh guild:{guildID}.
 func (p *EventPublisher) PublishChannelUpdate(ctx context.Context, guildID uuid.UUID, ch domain.Channel) {
 	p.publish(ctx, guildID, "CHANNEL_UPDATE", toChannelEventData(guildID, ch))
 }
 
-// PublishChannelDelete broadcasts CHANNEL_DELETE on guild:{guildID}.
+// PublishChannelDelete phát CHANNEL_DELETE lên kênh guild:{guildID}.
 func (p *EventPublisher) PublishChannelDelete(ctx context.Context, guildID uuid.UUID, ch domain.Channel) {
 	p.publish(ctx, guildID, "CHANNEL_DELETE", toChannelEventData(guildID, ch))
 }
 
-// PublishGuildMemberAdd broadcasts GUILD_MEMBER_ADD on guild:{guildID} and user:{member.UserID}.
+// PublishGuildMemberAdd phát GUILD_MEMBER_ADD lên cả guild:{guildID} và user:{member.UserID} để tự đăng ký socket mới vào server.
 func (p *EventPublisher) PublishGuildMemberAdd(ctx context.Context, guildID uuid.UUID, member domain.GuildMember) {
 	user := member.User
 	if user.ID == uuid.Nil {
@@ -385,7 +385,7 @@ func (p *EventPublisher) PublishGuildMemberAdd(ctx context.Context, guildID uuid
 	}
 }
 
-// PublishGuildMemberUpdate broadcasts GUILD_MEMBER_UPDATE on guild:{guildID}.
+// PublishGuildMemberUpdate phát GUILD_MEMBER_UPDATE lên kênh guild:{guildID}.
 func (p *EventPublisher) PublishGuildMemberUpdate(ctx context.Context, guildID, userID uuid.UUID, role domain.Role) {
 	p.publish(ctx, guildID, "GUILD_MEMBER_UPDATE", guildMemberUpdateEventData{
 		GuildID: guildID,
@@ -394,7 +394,7 @@ func (p *EventPublisher) PublishGuildMemberUpdate(ctx context.Context, guildID, 
 	})
 }
 
-// PublishGuildMemberRemove broadcasts GUILD_MEMBER_REMOVE on guild:{guildID}.
+// PublishGuildMemberRemove phát GUILD_MEMBER_REMOVE lên kênh guild:{guildID}.
 func (p *EventPublisher) PublishGuildMemberRemove(ctx context.Context, guildID uuid.UUID, user domain.User) {
 	p.publish(ctx, guildID, "GUILD_MEMBER_REMOVE", guildMemberRemoveEventData{
 		GuildID: guildID,
@@ -407,7 +407,7 @@ func (p *EventPublisher) PublishGuildMemberRemove(ctx context.Context, guildID u
 	})
 }
 
-// PublishGuildUpdate broadcasts GUILD_UPDATE on guild:{guild.ID}.
+// PublishGuildUpdate phát GUILD_UPDATE lên kênh guild:{guild.ID}.
 func (p *EventPublisher) PublishGuildUpdate(ctx context.Context, guild domain.Guild) {
 	p.publish(ctx, guild.ID, "GUILD_UPDATE", guildUpdateEventData{
 		Guild: eventGuildPayload{
@@ -420,14 +420,14 @@ func (p *EventPublisher) PublishGuildUpdate(ctx context.Context, guild domain.Gu
 	})
 }
 
-// PublishGuildDelete broadcasts GUILD_DELETE on guild:{guildID}.
+// PublishGuildDelete phát GUILD_DELETE lên kênh guild:{guildID}.
 func (p *EventPublisher) PublishGuildDelete(ctx context.Context, guildID uuid.UUID) {
 	p.publish(ctx, guildID, "GUILD_DELETE", guildDeleteEventData{
 		GuildID: guildID,
 	})
 }
 
-// PublishUserUpdate broadcasts USER_UPDATE to shared guilds and user channels (always including user.ID).
+// PublishUserUpdate phát USER_UPDATE (không trùng lặp) tới các guild chung và kênh user liên quan (luôn gồm chính user.ID).
 func (p *EventPublisher) PublishUserUpdate(ctx context.Context, guildIDs []uuid.UUID, userIDs []uuid.UUID, user domain.User) {
 	if user.ID == uuid.Nil {
 		return
@@ -459,7 +459,7 @@ func (p *EventPublisher) PublishUserUpdate(ctx context.Context, guildIDs []uuid.
 	p.publishToUsers(ctx, targets, "USER_UPDATE", payload)
 }
 
-// PublishPresenceUpdate broadcasts PRESENCE_UPDATE across each unique guildID in guildIDs.
+// PublishPresenceUpdate phát PRESENCE_UPDATE online/offline tới từng guildID duy nhất trong danh sách.
 func (p *EventPublisher) PublishPresenceUpdate(ctx context.Context, guildIDs []uuid.UUID, userID uuid.UUID, online bool) {
 	if len(guildIDs) == 0 || userID == uuid.Nil {
 		return
@@ -485,7 +485,7 @@ func (p *EventPublisher) PublishPresenceUpdate(ctx context.Context, guildIDs []u
 	}
 }
 
-// PublishUserTyping broadcasts USER_TYPING on guild:{guildID}.
+// PublishUserTyping phát USER_TYPING lên kênh guild:{guildID}.
 func (p *EventPublisher) PublishUserTyping(
 	ctx context.Context,
 	guildID, channelID, userID uuid.UUID,
@@ -502,7 +502,7 @@ func (p *EventPublisher) PublishUserTyping(
 	})
 }
 
-// PublishDMUserTyping broadcasts USER_TYPING onto each participant's user:{userID} channel.
+// PublishDMUserTyping phát USER_TYPING lên kênh user:{userID} của từng người tham gia DM.
 func (p *EventPublisher) PublishDMUserTyping(
 	ctx context.Context,
 	recipientUserIDs []uuid.UUID,
@@ -546,7 +546,7 @@ type voiceSpeakingEventData struct {
 	Speaking  bool      `json:"speaking"`
 }
 
-// PublishVoiceStateUpdate broadcasts VOICE_STATE_UPDATE onto guild:{guildID}.
+// PublishVoiceStateUpdate phát VOICE_STATE_UPDATE lên kênh guild:{guildID}.
 func (p *EventPublisher) PublishVoiceStateUpdate(
 	ctx context.Context,
 	guildID, userID uuid.UUID,
@@ -576,7 +576,7 @@ func (p *EventPublisher) PublishVoiceStateUpdate(
 	})
 }
 
-// PublishVoiceSpeaking broadcasts VOICE_SPEAKING onto guild:{guildID}.
+// PublishVoiceSpeaking phát VOICE_SPEAKING lên kênh guild:{guildID}.
 func (p *EventPublisher) PublishVoiceSpeaking(ctx context.Context, guildID, channelID, userID uuid.UUID, speaking bool) {
 	p.publish(ctx, guildID, "VOICE_SPEAKING", voiceSpeakingEventData{
 		GuildID:   guildID,
@@ -586,7 +586,7 @@ func (p *EventPublisher) PublishVoiceSpeaking(ctx context.Context, guildID, chan
 	})
 }
 
-// PublishVoiceSignal relays VOICE_SIGNAL onto the target peer's user:{userID} channel.
+// PublishVoiceSignal chuyển tiếp tín hiệu WebRTC (offer/answer/candidate) thẳng vào kênh user:{ToUserID}.
 func (p *EventPublisher) PublishVoiceSignal(ctx context.Context, signal domain.VoiceSignal) {
 	p.publishToUsers(ctx, []uuid.UUID{signal.ToUserID}, "VOICE_SIGNAL", signal)
 }
@@ -630,6 +630,8 @@ func (p *EventPublisher) publishToUsers(ctx context.Context, userIDs []uuid.UUID
 	}
 }
 
+// publishChannel dùng context.WithoutCancel kèm timeout 2s để phát sự kiện ngay cả khi HTTP response đã đóng.
+// Theo ADR-003, lỗi Pub/Sub chỉ ghi Warn vì PostgreSQL mới là nguồn chân lý duy nhất.
 func (p *EventPublisher) publishChannel(ctx context.Context, channel string, eventType string, payload any) {
 	if p == nil || p.client == nil || channel == "" {
 		return

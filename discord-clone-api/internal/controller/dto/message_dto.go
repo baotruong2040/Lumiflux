@@ -60,7 +60,7 @@ type MessageResponse struct {
 	CreatedAt   time.Time                 `json:"createdAt"`
 }
 
-// ToMessageResponse converts a domain Message into a MessageResponse DTO.
+// ToMessageResponse chuyển entity Message (kèm reply, reaction, attachment) sang DTO MessageResponse.
 func ToMessageResponse(m domain.Message) MessageResponse {
 	var replyRef *MessageReplyRefResponse
 	if m.ReplyTo != nil {
@@ -103,7 +103,7 @@ func ToMessageResponse(m domain.Message) MessageResponse {
 	}
 }
 
-// ToMessageResponses converts a slice of domain Messages into MessageResponse DTOs.
+// ToMessageResponses chuyển danh sách Message sang slice MessageResponse.
 func ToMessageResponses(messages []domain.Message) []MessageResponse {
 	out := make([]MessageResponse, 0, len(messages))
 	for _, m := range messages {
@@ -118,7 +118,7 @@ type MessageSearchResultResponse struct {
 	MessageResponse
 }
 
-// ToMessageSearchResultResponses converts a slice of domain search results into DTO responses.
+// ToMessageSearchResultResponses chuyển kết quả tìm kiếm tin nhắn sang slice DTO kèm channelName.
 func ToMessageSearchResultResponses(results []domain.MessageSearchResult) []MessageSearchResultResponse {
 	out := make([]MessageSearchResultResponse, 0, len(results))
 	for _, r := range results {

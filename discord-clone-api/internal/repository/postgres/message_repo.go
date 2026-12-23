@@ -19,12 +19,12 @@ type MessageRepository struct {
 	pool *pgxpool.Pool
 }
 
-// NewMessageRepository constructs a MessageRepository backed by pool.
+// NewMessageRepository khởi tạo repository quản lý tin nhắn và emoji reaction.
 func NewMessageRepository(pool *pgxpool.Pool) *MessageRepository {
 	return &MessageRepository{pool: pool}
 }
 
-// Create inserts a message and returns the persisted record joined with author and reply summary.
+// Create lưu tin nhắn bằng CTE INSERT...RETURNING rồi join tác giả và bản xem trước tin được trả lời.
 func (r *MessageRepository) Create(ctx context.Context, msg *domain.Message) (*domain.Message, error) {
 	const query = `
 		WITH inserted AS (
@@ -49,7 +49,7 @@ func (r *MessageRepository) Create(ctx context.Context, msg *domain.Message) (*d
 	return created, nil
 }
 
-// ListByChannel returns up to limit non-deleted messages ordered by UUIDv7 descending.
+// ListByChannel phân trang cursor theo UUIDv7 giảm dần (id < before) trên index (channel_id, id DESC) (ADR-002).
 func (r *MessageRepository) ListByChannel(
 	ctx context.Context,
 	channelID uuid.UUID,
@@ -109,7 +109,7 @@ func (r *MessageRepository) ListByChannel(
 	return messages, nil
 }
 
-// SearchByGuild queries non-deleted guild messages matching query via the GIN tsvector index.
+// SearchByGuild tìm tin chưa xóa trong guild bằng chỉ mục GIN trên cột search_tsv (ADR-017).
 func (r *MessageRepository) SearchByGuild(
 	ctx context.Context,
 	params domain.SearchMessagesParams,
@@ -156,7 +156,7 @@ func (r *MessageRepository) SearchByGuild(
 	return results, nil
 }
 
-// GetByID returns an active (non-deleted) message joined with its author and reply summary.
+// GetByID lấy tin nhắn chưa bị xóa mềm kèm thông tin tác giả và tin gốc trả lời.
 func (r *MessageRepository) GetByID(ctx context.Context, messageID uuid.UUID) (*domain.Message, error) {
 	const query = `
 		SELECT
@@ -179,7 +179,7 @@ func (r *MessageRepository) GetByID(ctx context.Context, messageID uuid.UUID) (*
 	return msg, nil
 }
 
-// UpdateContent updates a non-deleted message's content and stamps edited_at.
+// UpdateContent cập nhật nội dung tin chưa xóa và gắn mốc thời gian edited_at = now().
 func (r *MessageRepository) UpdateContent(ctx context.Context, messageID uuid.UUID, content string) (*domain.Message, error) {
 	const query = `
 		WITH updated AS (
@@ -207,7 +207,7 @@ func (r *MessageRepository) UpdateContent(ctx context.Context, messageID uuid.UU
 	return msg, nil
 }
 
-// SoftDelete marks a message as deleted by setting deleted_at = now().
+// SoftDelete xóa mềm tin nhắn bằng cách đặt deleted_at = now() thay vì xóa vật lý khỏi bảng.
 func (r *MessageRepository) SoftDelete(ctx context.Context, messageID uuid.UUID) error {
 	const query = `UPDATE messages SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL`
 
@@ -221,7 +221,7 @@ func (r *MessageRepository) SoftDelete(ctx context.Context, messageID uuid.UUID)
 	return nil
 }
 
-// AddReaction inserts a user emoji reaction idempotently and returns true if newly inserted.
+// AddReaction thêm reaction bằng ON CONFLICT DO NOTHING (idempotent), trả true nếu vừa chèn dòng mới.
 func (r *MessageRepository) AddReaction(ctx context.Context, messageID, userID uuid.UUID, emoji string) (bool, error) {
 	const query = `
 		INSERT INTO message_reactions (message_id, user_id, emoji)
@@ -235,7 +235,7 @@ func (r *MessageRepository) AddReaction(ctx context.Context, messageID, userID u
 	return tag.RowsAffected() > 0, nil
 }
 
-// RemoveReaction removes a user emoji reaction idempotently and returns true if a row was deleted.
+// RemoveReaction gỡ reaction của user, trả true nếu thực sự có dòng bị xóa.
 func (r *MessageRepository) RemoveReaction(ctx context.Context, messageID, userID uuid.UUID, emoji string) (bool, error) {
 	const query = `
 		DELETE FROM message_reactions
@@ -248,7 +248,7 @@ func (r *MessageRepository) RemoveReaction(ctx context.Context, messageID, userI
 	return tag.RowsAffected() > 0, nil
 }
 
-// ListReactionsByMessages loads aggregated emoji counts in a single batched SQL query for messageIDs.
+// ListReactionsByMessages gom số lượng reaction và cờ me cho nhiều tin nhắn trong một truy vấn SQL duy nhất.
 func (r *MessageRepository) ListReactionsByMessages(
 	ctx context.Context,
 	messageIDs []uuid.UUID,
@@ -296,6 +296,7 @@ type rowScanner interface {
 	Scan(dest ...any) error
 }
 
+// truncateReplyPreview cắt bản xem trước tin được trả lời theo số ký tự rune để không đứt ký tự UTF-8 tiếng Việt.
 func truncateReplyPreview(content string, maxRunes int) string {
 	runes := []rune(content)
 	if len(runes) <= maxRunes {
@@ -308,6 +309,7 @@ func (r *MessageRepository) scanMessage(row rowScanner) (*domain.Message, error)
 	return r.scanMessageWithExtra(row)
 }
 
+// scanMessageWithExtra quét một dòng tin nhắn kèm các cột phụ tùy chọn (như channelName) và dựng ReplyTo nếu có.
 func (r *MessageRepository) scanMessageWithExtra(row rowScanner, extra ...any) (*domain.Message, error) {
 	var (
 		m                domain.Message

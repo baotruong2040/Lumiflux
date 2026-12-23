@@ -80,37 +80,37 @@ type MessageEventPublisher interface {
 // NoopMessageEventPublisher is used when realtime message broadcasting is disabled.
 type NoopMessageEventPublisher struct{}
 
-// PublishMessageCreate is a no-op placeholder.
+// PublishMessageCreate bỏ qua phát sự kiện khi tắt realtime.
 func (NoopMessageEventPublisher) PublishMessageCreate(_ context.Context, _ uuid.UUID, _ Message) {}
 
-// PublishMessageUpdate is a no-op placeholder.
+// PublishMessageUpdate bỏ qua phát sự kiện khi tắt realtime.
 func (NoopMessageEventPublisher) PublishMessageUpdate(_ context.Context, _ uuid.UUID, _ Message) {}
 
-// PublishMessageDelete is a no-op placeholder.
+// PublishMessageDelete bỏ qua phát sự kiện khi tắt realtime.
 func (NoopMessageEventPublisher) PublishMessageDelete(_ context.Context, _, _, _ uuid.UUID) {}
 
-// PublishMessageReactionAdd is a no-op placeholder.
+// PublishMessageReactionAdd bỏ qua phát sự kiện khi tắt realtime.
 func (NoopMessageEventPublisher) PublishMessageReactionAdd(_ context.Context, _, _, _, _ uuid.UUID, _ string) {
 }
 
-// PublishMessageReactionRemove is a no-op placeholder.
+// PublishMessageReactionRemove bỏ qua phát sự kiện khi tắt realtime.
 func (NoopMessageEventPublisher) PublishMessageReactionRemove(_ context.Context, _, _, _, _ uuid.UUID, _ string) {
 }
 
-// PublishDMMessageCreate is a no-op placeholder.
+// PublishDMMessageCreate bỏ qua phát sự kiện khi tắt realtime.
 func (NoopMessageEventPublisher) PublishDMMessageCreate(_ context.Context, _ []uuid.UUID, _ Message) {}
 
-// PublishDMMessageUpdate is a no-op placeholder.
+// PublishDMMessageUpdate bỏ qua phát sự kiện khi tắt realtime.
 func (NoopMessageEventPublisher) PublishDMMessageUpdate(_ context.Context, _ []uuid.UUID, _ Message) {}
 
-// PublishDMMessageDelete is a no-op placeholder.
+// PublishDMMessageDelete bỏ qua phát sự kiện khi tắt realtime.
 func (NoopMessageEventPublisher) PublishDMMessageDelete(_ context.Context, _ []uuid.UUID, _, _ uuid.UUID) {
 }
 
-// PublishDMMessageReactionAdd is a no-op placeholder.
+// PublishDMMessageReactionAdd bỏ qua phát sự kiện khi tắt realtime.
 func (NoopMessageEventPublisher) PublishDMMessageReactionAdd(_ context.Context, _ []uuid.UUID, _, _, _ uuid.UUID, _ string) {
 }
 
-// PublishDMMessageReactionRemove is a no-op placeholder.
+// PublishDMMessageReactionRemove bỏ qua phát sự kiện khi tắt realtime.
 func (NoopMessageEventPublisher) PublishDMMessageReactionRemove(_ context.Context, _ []uuid.UUID, _, _, _ uuid.UUID, _ string) {
 }

@@ -20,7 +20,7 @@ type LocalStore struct {
 
 var _ domain.ObjectStore = (*LocalStore)(nil)
 
-// NewLocalStore constructs a LocalStore rooted at baseDir.
+// NewLocalStore khởi tạo LocalStore với thư mục gốc đã chuẩn hóa đường dẫn tuyệt đối.
 func NewLocalStore(baseDir string) (*LocalStore, error) {
 	cleaned := filepath.Clean(strings.TrimSpace(baseDir))
 	if cleaned == "" || cleaned == "." {
@@ -33,7 +33,7 @@ func NewLocalStore(baseDir string) (*LocalStore, error) {
 	return &LocalStore{baseDir: absDir}, nil
 }
 
-// EnsureBucket creates the local root directory if it does not yet exist.
+// EnsureBucket tạo thư mục lưu trữ cục bộ nếu chưa tồn tại.
 func (s *LocalStore) EnsureBucket(_ context.Context) error {
 	if err := os.MkdirAll(s.baseDir, 0o750); err != nil {
 		return fmt.Errorf("create local storage dir: %w", err)
@@ -41,7 +41,7 @@ func (s *LocalStore) EnsureBucket(_ context.Context) error {
 	return nil
 }
 
-// PutObject writes data to a sanitized relative path under baseDir.
+// PutObject ghi tệp vào đường dẫn tương đối đã qua kiểm tra an toàn dưới baseDir.
 func (s *LocalStore) PutObject(_ context.Context, key, _ string, data []byte) error {
 	fullPath, err := s.resolveKey(key)
 	if err != nil {
@@ -56,7 +56,7 @@ func (s *LocalStore) PutObject(_ context.Context, key, _ string, data []byte) er
 	return nil
 }
 
-// GetObject opens key for reading and returns its stream, detected content type, and size in bytes.
+// GetObject mở tệp để stream và dò Content-Type từ 512 byte đầu bằng http.DetectContentType.
 func (s *LocalStore) GetObject(_ context.Context, key string) (io.ReadCloser, string, int64, error) {
 	fullPath, err := s.resolveKey(key)
 	if err != nil {
@@ -86,7 +86,7 @@ func (s *LocalStore) GetObject(_ context.Context, key string) (io.ReadCloser, st
 	return f, contentType, info.Size(), nil
 }
 
-// DeleteObject removes key from local storage if present.
+// DeleteObject xóa tệp cục bộ, bỏ qua nếu tệp không còn tồn tại.
 func (s *LocalStore) DeleteObject(_ context.Context, key string) error {
 	fullPath, err := s.resolveKey(key)
 	if err != nil {
@@ -98,11 +98,12 @@ func (s *LocalStore) DeleteObject(_ context.Context, key string) error {
 	return nil
 }
 
-// PresignPut returns empty string because LocalStore uses the API direct upload endpoint instead of S3 presigned URLs.
+// PresignPut trả về chuỗi rỗng vì LocalStore dùng endpoint upload trực tiếp của API thay cho URL ký S3.
 func (s *LocalStore) PresignPut(_ context.Context, _, _ string, _ time.Duration) (string, error) {
 	return "", nil
 }
 
+// resolveKey chặn đường dẫn tuyệt đối (kể cả ổ đĩa Windows) và path traversal (..) thoát khỏi baseDir.
 func (s *LocalStore) resolveKey(key string) (string, error) {
 	trimmed := strings.TrimSpace(key)
 	if trimmed == "" {

@@ -18,12 +18,12 @@ type AttachmentRepository struct {
 
 var _ domain.AttachmentRepository = (*AttachmentRepository)(nil)
 
-// NewAttachmentRepository constructs an AttachmentRepository backed by pool.
+// NewAttachmentRepository khởi tạo repository quản lý metadata bảng message_attachments.
 func NewAttachmentRepository(pool *pgxpool.Pool) *AttachmentRepository {
 	return &AttachmentRepository{pool: pool}
 }
 
-// Create persists a new message attachment metadata record.
+// Create lưu bản ghi metadata tệp ảnh đính kèm mới.
 func (r *AttachmentRepository) Create(ctx context.Context, att *domain.Attachment) error {
 	const query = `
 		INSERT INTO message_attachments (
@@ -51,7 +51,7 @@ func (r *AttachmentRepository) Create(ctx context.Context, att *domain.Attachmen
 	return nil
 }
 
-// GetByID fetches a single attachment by its UUID.
+// GetByID lấy metadata của một ảnh đính kèm theo UUID.
 func (r *AttachmentRepository) GetByID(ctx context.Context, attachmentID uuid.UUID) (*domain.Attachment, error) {
 	const query = `
 		SELECT id, channel_id, message_id, uploader_id, filename, content_type, size_bytes, storage_key, width, height, created_at
@@ -80,7 +80,7 @@ func (r *AttachmentRepository) GetByID(ctx context.Context, attachmentID uuid.UU
 	return &att, nil
 }
 
-// GetByIDs fetches multiple attachments matching ids in a single query.
+// GetByIDs tải nhiều bản ghi ảnh đính kèm cùng lúc bằng ANY($1).
 func (r *AttachmentRepository) GetByIDs(ctx context.Context, ids []uuid.UUID) ([]domain.Attachment, error) {
 	if len(ids) == 0 {
 		return nil, nil
@@ -123,7 +123,7 @@ func (r *AttachmentRepository) GetByIDs(ctx context.Context, ids []uuid.UUID) ([
 	return out, nil
 }
 
-// LinkToMessage sets message_id for unlinked attachments in a single update query.
+// LinkToMessage gắn message_id cho các ảnh chưa thuộc tin nhắn nào trong một câu UPDATE.
 func (r *AttachmentRepository) LinkToMessage(ctx context.Context, messageID uuid.UUID, attachmentIDs []uuid.UUID) error {
 	if len(attachmentIDs) == 0 {
 		return nil
@@ -138,7 +138,7 @@ func (r *AttachmentRepository) LinkToMessage(ctx context.Context, messageID uuid
 	return nil
 }
 
-// ListByMessages batch-fetches all attachments belonging to messageIDs.
+// ListByMessages tải theo lô toàn bộ ảnh đính kèm của danh sách messageIDs để tránh truy vấn N+1.
 func (r *AttachmentRepository) ListByMessages(ctx context.Context, messageIDs []uuid.UUID) (map[uuid.UUID][]domain.Attachment, error) {
 	out := make(map[uuid.UUID][]domain.Attachment)
 	if len(messageIDs) == 0 {

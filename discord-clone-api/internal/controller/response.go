@@ -22,7 +22,7 @@ type ErrorResponse struct {
 	Error ErrorBody `json:"error"`
 }
 
-// WriteErrorStatus writes a JSON ErrorResponse with the provided HTTP status, code, and message.
+// WriteErrorStatus ghi JSON lỗi chuẩn {"error": {"code", "message"}} theo mã HTTP chỉ định.
 func WriteErrorStatus(c *gin.Context, status int, code, message string) {
 	c.JSON(status, ErrorResponse{
 		Error: ErrorBody{
@@ -32,7 +32,7 @@ func WriteErrorStatus(c *gin.Context, status int, code, message string) {
 	})
 }
 
-// WriteError maps a domain or unexpected error to its HTTP status and JSON ErrorResponse.
+// WriteError ánh xạ lỗi domain sang HTTP status (kèm Retry-After nếu 429) và ẩn chi tiết lỗi 500.
 func WriteError(c *gin.Context, err error) {
 	status, defaultCode, defaultMsg := mapSentinel(err)
 
@@ -62,6 +62,7 @@ func WriteError(c *gin.Context, err error) {
 	WriteErrorStatus(c, status, code, message)
 }
 
+// mapSentinel quy đổi nhóm lỗi sentinel ở domain sang mã HTTP và thông báo mặc định.
 func mapSentinel(err error) (int, string, string) {
 	switch {
 	case errors.Is(err, domain.ErrValidation):

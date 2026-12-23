@@ -15,7 +15,7 @@ type DMService struct {
 	dms   domain.DMRepository
 }
 
-// NewDMService constructs a DMService.
+// NewDMService khởi tạo service tìm người dùng và quản lý hội thoại DM 1-1.
 func NewDMService(users domain.UserRepository, dms domain.DMRepository) *DMService {
 	return &DMService{
 		users: users,
@@ -23,7 +23,7 @@ func NewDMService(users domain.UserRepository, dms domain.DMRepository) *DMServi
 	}
 }
 
-// SearchUsers finds users matching query while excluding currentUserID.
+// SearchUsers tìm người dùng theo từ khóa (1 đến 64 ký tự), tự loại trừ currentUserID.
 func (s *DMService) SearchUsers(ctx context.Context, currentUserID uuid.UUID, rawQuery string, limit int) ([]domain.User, error) {
 	query := strings.TrimSpace(rawQuery)
 	qLen := utf8.RuneCountInString(query)
@@ -41,12 +41,12 @@ func (s *DMService) SearchUsers(ctx context.Context, currentUserID uuid.UUID, ra
 	return s.users.SearchByUsername(ctx, query, currentUserID, limit)
 }
 
-// ListDMs lists all 1-1 direct message threads belonging to currentUserID.
+// ListDMs liệt kê các cuộc trò chuyện DM 1-1 của currentUserID.
 func (s *DMService) ListDMs(ctx context.Context, currentUserID uuid.UUID) ([]domain.DMChannel, error) {
 	return s.dms.ListByUser(ctx, currentUserID)
 }
 
-// OpenDM retrieves an existing 1-1 DM channel with recipientID or creates one idempotently.
+// OpenDM mở lại hội thoại DM có sẵn hoặc tạo mới (chặn tự nhắn cho chính mình).
 func (s *DMService) OpenDM(ctx context.Context, currentUserID, recipientID uuid.UUID) (*domain.DMChannel, bool, error) {
 	if recipientID == uuid.Nil {
 		return nil, false, domain.NewError(domain.ErrValidation, "VALIDATION_ERROR", "recipientId must be a valid UUID")

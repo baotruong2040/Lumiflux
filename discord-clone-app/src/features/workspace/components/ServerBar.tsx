@@ -45,6 +45,7 @@ export function ServerBar({
           aria-current={isDmMode ? 'page' : undefined}
           aria-pressed={isDmMode}
         >
+        <button>Gợi ý</button>
           <MessageCircleIcon width={20} height={20} />
           {dmUnreadCount > 0 && (
             <span className="ws-dm-unread-badge" aria-hidden="true">

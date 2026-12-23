@@ -19,7 +19,7 @@ type RealtimeCoordinator interface {
 	HandleTypingStart(ctx context.Context, userID, channelID uuid.UUID) error
 }
 
-// BindRealtimeHooks connects Hub session/frame hooks to rt.
+// BindRealtimeHooks nối các hook online, offline, heartbeat và TYPING_START của Hub vào RealtimeCoordinator.
 func BindRealtimeHooks(hub *Hub, rt RealtimeCoordinator, log *slog.Logger) {
 	if hub == nil || rt == nil {
 		return

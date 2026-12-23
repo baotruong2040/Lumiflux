@@ -28,7 +28,7 @@ type Error struct {
 	Err        error
 }
 
-// Error implements the error interface.
+// Error cài đặt interface error theo dạng "CODE: message" kèm lỗi gốc nếu có.
 func (e *Error) Error() string {
 	if e.Err != nil {
 		return fmt.Sprintf("%s: %s (%v)", e.Code, e.Message, e.Err)
@@ -36,12 +36,12 @@ func (e *Error) Error() string {
 	return fmt.Sprintf("%s: %s", e.Code, e.Message)
 }
 
-// Unwrap returns the underlying sentinel error for errors.Is/errors.As matching.
+// Unwrap trả về sentinel error gốc để tương thích với errors.Is và errors.As.
 func (e *Error) Unwrap() error {
 	return e.Err
 }
 
-// NewError creates a domain Error wrapping a sentinel category.
+// NewError tạo lỗi nghiệp vụ kèm mã lỗi máy đọc được và nhóm sentinel error.
 func NewError(sentinel error, code, message string) *Error {
 	return &Error{
 		Code:    code,
@@ -50,7 +50,7 @@ func NewError(sentinel error, code, message string) *Error {
 	}
 }
 
-// NewRateLimitError creates a rate-limit domain Error with an optional RetryAfter duration.
+// NewRateLimitError tạo lỗi vượt giới hạn tần suất (429) kèm thời gian chờ RetryAfter.
 func NewRateLimitError(retryAfter time.Duration, message string) *Error {
 	return &Error{
 		Code:       "RATE_LIMITED",

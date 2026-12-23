@@ -21,7 +21,7 @@ type VoiceCoordinator interface {
 	HandleSessionDisconnect(ctx context.Context, userID, sessionID uuid.UUID)
 }
 
-// BindVoiceHooks connects Hub voice frame, heartbeat, and disconnect hooks to vc.
+// BindVoiceHooks nối hook heartbeat, ngắt kết nối và các frame VOICE_* của Hub vào VoiceCoordinator.
 func BindVoiceHooks(hub *Hub, vc VoiceCoordinator, log *slog.Logger) {
 	if hub == nil || vc == nil {
 		return
@@ -134,6 +134,7 @@ func boolFromPtrs(primary, fallback *bool) bool {
 	return false
 }
 
+// sendVoiceError gửi mã lỗi domain trực tiếp về client; lỗi nội bộ được ẩn sau mã INTERNAL_ERROR.
 func sendVoiceError(hub *Hub, client *Client, log *slog.Logger, eventType string, err error) {
 	var dErr *domain.Error
 	if errors.As(err, &dErr) {

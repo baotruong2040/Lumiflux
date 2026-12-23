@@ -33,7 +33,7 @@ type ChannelService struct {
 	voiceCleaner domain.VoiceLifecycleCleaner
 }
 
-// NewChannelService constructs a ChannelService.
+// NewChannelService khởi tạo service quản lý kênh text và voice trong guild.
 func NewChannelService(
 	guilds domain.GuildRepository,
 	channels domain.ChannelRepository,
@@ -49,13 +49,13 @@ func NewChannelService(
 	}
 }
 
-// WithVoiceCleaner attaches a voice cleanup coordinator invoked when voice channels are deleted.
+// WithVoiceCleaner gắn bộ đuổi thành viên khỏi kênh thoại khi xóa kênh voice.
 func (s *ChannelService) WithVoiceCleaner(cleaner domain.VoiceLifecycleCleaner) *ChannelService {
 	s.voiceCleaner = cleaner
 	return s
 }
 
-// ListChannels returns all channels in guildID for members of that guild.
+// ListChannels liệt kê toàn bộ kênh của guild nếu userID là thành viên.
 func (s *ChannelService) ListChannels(ctx context.Context, userID, guildID uuid.UUID) ([]domain.Channel, error) {
 	if _, _, err := loadGuildAndMember(ctx, s.guilds, userID, guildID); err != nil {
 		return nil, err
@@ -63,7 +63,7 @@ func (s *ChannelService) ListChannels(ctx context.Context, userID, guildID uuid.
 	return s.channels.ListByGuild(ctx, guildID)
 }
 
-// CreateChannel creates a text (type 0) or voice (type 1) channel inside guildID; only owner or admin is permitted.
+// CreateChannel tạo kênh text (0) hoặc voice (1) và phát CHANNEL_CREATE (chỉ owner/admin).
 func (s *ChannelService) CreateChannel(ctx context.Context, userID, guildID uuid.UUID, input CreateChannelInput) (*domain.Channel, error) {
 	_, member, err := loadGuildAndMember(ctx, s.guilds, userID, guildID)
 	if err != nil {
@@ -111,7 +111,7 @@ func (s *ChannelService) CreateChannel(ctx context.Context, userID, guildID uuid
 	return ch, nil
 }
 
-// UpdateChannel updates a channel's name and/or topic; only owner or admin is permitted.
+// UpdateChannel cập nhật tên hoặc topic kênh và phát CHANNEL_UPDATE (chỉ owner/admin).
 func (s *ChannelService) UpdateChannel(ctx context.Context, userID, channelID uuid.UUID, input UpdateChannelInput) (*domain.Channel, error) {
 	ch, err := s.channels.GetByID(ctx, channelID)
 	if err != nil {
@@ -157,7 +157,7 @@ func (s *ChannelService) UpdateChannel(ctx context.Context, userID, channelID uu
 	return updated, nil
 }
 
-// DeleteChannel deletes a channel; only owner or admin is permitted.
+// DeleteChannel xóa kênh (chỉ owner/admin), dọn trạng thái nếu là kênh voice và phát CHANNEL_DELETE.
 func (s *ChannelService) DeleteChannel(ctx context.Context, userID, channelID uuid.UUID) error {
 	ch, err := s.channels.GetByID(ctx, channelID)
 	if err != nil {

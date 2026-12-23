@@ -32,7 +32,7 @@ type GuildController struct {
 	extractUserID UserIDExtractor
 }
 
-// NewGuildController constructs a GuildController.
+// NewGuildController khởi tạo controller quản lý server và thành viên.
 func NewGuildController(guilds GuildUseCase, extractUserID UserIDExtractor) *GuildController {
 	return &GuildController{
 		guilds:        guilds,
@@ -40,7 +40,7 @@ func NewGuildController(guilds GuildUseCase, extractUserID UserIDExtractor) *Gui
 	}
 }
 
-// Create handles POST /api/v1/guilds.
+// Create xử lý POST /api/v1/guilds tạo server kèm kênh #general và vai trò owner.
 func (ctrl *GuildController) Create(c *gin.Context) {
 	userID, ok := ctrl.extractUserID(c)
 	if !ok {
@@ -66,7 +66,7 @@ func (ctrl *GuildController) Create(c *gin.Context) {
 	c.JSON(http.StatusCreated, dto.ToGuildResponse(*guild))
 }
 
-// List handles GET /api/v1/guilds.
+// List xử lý GET /api/v1/guilds liệt kê các server người dùng tham gia.
 func (ctrl *GuildController) List(c *gin.Context) {
 	userID, ok := ctrl.extractUserID(c)
 	if !ok {
@@ -83,7 +83,7 @@ func (ctrl *GuildController) List(c *gin.Context) {
 	c.JSON(http.StatusOK, dto.ToGuildResponses(guilds))
 }
 
-// Get handles GET /api/v1/guilds/:guildId.
+// Get xử lý GET /api/v1/guilds/:guildId trả chi tiết server cho thành viên.
 func (ctrl *GuildController) Get(c *gin.Context) {
 	userID, guildID, ok := ctrl.requireUserAndGuildID(c)
 	if !ok {
@@ -99,7 +99,7 @@ func (ctrl *GuildController) Get(c *gin.Context) {
 	c.JSON(http.StatusOK, dto.ToGuildResponse(*guild))
 }
 
-// Update handles PATCH /api/v1/guilds/:guildId.
+// Update xử lý PATCH /api/v1/guilds/:guildId cập nhật tên hoặc iconUrl (chỉ owner).
 func (ctrl *GuildController) Update(c *gin.Context) {
 	userID, guildID, ok := ctrl.requireUserAndGuildID(c)
 	if !ok {
@@ -125,7 +125,7 @@ func (ctrl *GuildController) Update(c *gin.Context) {
 	c.JSON(http.StatusOK, dto.ToGuildResponse(*guild))
 }
 
-// UploadIcon handles POST /api/v1/guilds/:guildId/icon (multipart form field "file").
+// UploadIcon xử lý POST /api/v1/guilds/:guildId/icon (multipart field "file", chỉ owner).
 func (ctrl *GuildController) UploadIcon(c *gin.Context) {
 	userID, guildID, ok := ctrl.requireUserAndGuildID(c)
 	if !ok {
@@ -146,7 +146,7 @@ func (ctrl *GuildController) UploadIcon(c *gin.Context) {
 	c.JSON(http.StatusOK, dto.ToGuildResponse(*guild))
 }
 
-// Delete handles DELETE /api/v1/guilds/:guildId.
+// Delete xử lý DELETE /api/v1/guilds/:guildId xóa server (chỉ owner) và trả 204.
 func (ctrl *GuildController) Delete(c *gin.Context) {
 	userID, guildID, ok := ctrl.requireUserAndGuildID(c)
 	if !ok {
@@ -161,7 +161,7 @@ func (ctrl *GuildController) Delete(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-// ListMembers handles GET /api/v1/guilds/:guildId/members.
+// ListMembers xử lý GET /api/v1/guilds/:guildId/members kèm trạng thái online.
 func (ctrl *GuildController) ListMembers(c *gin.Context) {
 	userID, guildID, ok := ctrl.requireUserAndGuildID(c)
 	if !ok {
@@ -177,7 +177,7 @@ func (ctrl *GuildController) ListMembers(c *gin.Context) {
 	c.JSON(http.StatusOK, dto.ToGuildMemberResponses(members))
 }
 
-// UpdateMemberRole handles PATCH /api/v1/guilds/:guildId/members/:userId/role.
+// UpdateMemberRole xử lý PATCH /api/v1/guilds/:guildId/members/:userId/role đổi vai trò hoặc chuyển owner.
 func (ctrl *GuildController) UpdateMemberRole(c *gin.Context) {
 	userID, guildID, ok := ctrl.requireUserAndGuildID(c)
 	if !ok {
@@ -211,7 +211,7 @@ func (ctrl *GuildController) UpdateMemberRole(c *gin.Context) {
 	c.JSON(http.StatusOK, dto.ToGuildMemberResponse(*member))
 }
 
-// Leave handles DELETE /api/v1/guilds/:guildId/members/@me.
+// Leave xử lý DELETE /api/v1/guilds/:guildId/members/@me rời server (chặn owner trả 403).
 func (ctrl *GuildController) Leave(c *gin.Context) {
 	userID, guildID, ok := ctrl.requireUserAndGuildID(c)
 	if !ok {

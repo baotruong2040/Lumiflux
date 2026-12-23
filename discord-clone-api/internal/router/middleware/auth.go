@@ -8,7 +8,7 @@ import (
 	"github.com/truong/discord-clone-api/internal/domain"
 )
 
-// Auth validates the Bearer JWT access token and stores the user ID in context.
+// Auth xác thực header Authorization dạng Bearer JWT và gắn userID vào Gin context.
 func Auth(tokens domain.TokenManager) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		authHeader := strings.TrimSpace(c.GetHeader("Authorization"))

@@ -31,7 +31,7 @@ type ChannelResponse struct {
 	CreatedAt time.Time  `json:"createdAt"`
 }
 
-// ToChannelResponse converts a domain Channel into a ChannelResponse DTO.
+// ToChannelResponse chuyển entity Channel sang DTO ChannelResponse.
 func ToChannelResponse(ch domain.Channel) ChannelResponse {
 	return ChannelResponse{
 		ID:        ch.ID,
@@ -44,7 +44,7 @@ func ToChannelResponse(ch domain.Channel) ChannelResponse {
 	}
 }
 
-// ToChannelResponses converts a slice of domain Channels into ChannelResponse DTOs.
+// ToChannelResponses chuyển danh sách Channel sang slice ChannelResponse.
 func ToChannelResponses(channels []domain.Channel) []ChannelResponse {
 	out := make([]ChannelResponse, 0, len(channels))
 	for _, ch := range channels {

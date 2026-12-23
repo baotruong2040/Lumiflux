@@ -26,12 +26,12 @@ type VoiceStore struct {
 
 var _ domain.VoiceStateStore = (*VoiceStore)(nil)
 
-// NewVoiceStore constructs a Redis-backed VoiceStore.
+// NewVoiceStore khởi tạo kho trạng thái kênh thoại tạm thời trên Redis.
 func NewVoiceStore(client *redis.Client) *VoiceStore {
 	return &VoiceStore{client: client}
 }
 
-// SetUserState persists state with ttl, moves guild/channel indexes if changed, and returns the previous state if any.
+// SetUserState lưu trạng thái voice kèm TTL và cập nhật index guild/channel bằng TxPipeline khi đổi phòng.
 func (s *VoiceStore) SetUserState(ctx context.Context, state domain.VoiceState, ttl time.Duration) (*domain.VoiceState, error) {
 	if state.UserID == uuid.Nil || state.GuildID == uuid.Nil || state.ChannelID == uuid.Nil {
 		return nil, domain.NewError(domain.ErrValidation, "VALIDATION_ERROR", "voice state requires guildId, channelId, and userId")
@@ -74,7 +74,7 @@ func (s *VoiceStore) SetUserState(ctx context.Context, state domain.VoiceState, 
 	return prev, nil
 }
 
-// GetUserState fetches userID's active voice state or nil if absent/expired.
+// GetUserState lấy trạng thái voice hiện tại của userID, trả nil nếu vắng hoặc đã hết hạn.
 func (s *VoiceStore) GetUserState(ctx context.Context, userID uuid.UUID) (*domain.VoiceState, error) {
 	if userID == uuid.Nil {
 		return nil, nil
@@ -93,7 +93,7 @@ func (s *VoiceStore) GetUserState(ctx context.Context, userID uuid.UUID) (*domai
 	return &st, nil
 }
 
-// RefreshUserStateTTL extends key expiration on heartbeats without overwriting newer state payloads.
+// RefreshUserStateTTL gia hạn TTL theo heartbeat mà không ghi đè dữ liệu mute/deaf mới hơn.
 func (s *VoiceStore) RefreshUserStateTTL(ctx context.Context, state domain.VoiceState, ttl time.Duration) error {
 	if state.UserID == uuid.Nil || ttl <= 0 {
 		return nil
@@ -113,7 +113,7 @@ func (s *VoiceStore) RefreshUserStateTTL(ctx context.Context, state domain.Voice
 	return nil
 }
 
-// RemoveUserState deletes userID's active voice state and removes index entries, returning the removed state if present.
+// RemoveUserState xóa trạng thái voice của userID cùng các index liên quan trong TxPipeline.
 func (s *VoiceStore) RemoveUserState(ctx context.Context, userID uuid.UUID) (*domain.VoiceState, error) {
 	prev, err := s.GetUserState(ctx, userID)
 	if err != nil || prev == nil {
@@ -131,7 +131,7 @@ func (s *VoiceStore) RemoveUserState(ctx context.Context, userID uuid.UUID) (*do
 	return prev, nil
 }
 
-// RemoveChannelStates evicts all participants in channelID and returns their previous states for notification.
+// RemoveChannelStates đuổi toàn bộ thành viên khỏi một kênh thoại bị xóa và trả về danh sách để thông báo.
 func (s *VoiceStore) RemoveChannelStates(ctx context.Context, guildID, channelID uuid.UUID) ([]domain.VoiceState, error) {
 	states, err := s.ListByChannel(ctx, channelID)
 	if err != nil {
@@ -149,7 +149,7 @@ func (s *VoiceStore) RemoveChannelStates(ctx context.Context, guildID, channelID
 	return states, nil
 }
 
-// RemoveGuildStates evicts all participants across guildID and returns their previous states.
+// RemoveGuildStates xóa toàn bộ trạng thái voice thuộc guild bị xóa và trả về danh sách để thông báo.
 func (s *VoiceStore) RemoveGuildStates(ctx context.Context, guildID uuid.UUID) ([]domain.VoiceState, error) {
 	states, err := s.ListByGuild(ctx, guildID)
 	if err != nil {
@@ -167,20 +167,21 @@ func (s *VoiceStore) RemoveGuildStates(ctx context.Context, guildID uuid.UUID) (
 	return states, nil
 }
 
-// ListByGuild returns all active voice states belonging to guildID and prunes expired index entries.
+// ListByGuild liệt kê thành viên đang ở kênh thoại trong guild và tự dọn mục stale hết hạn.
 func (s *VoiceStore) ListByGuild(ctx context.Context, guildID uuid.UUID) ([]domain.VoiceState, error) {
 	return s.listByIndex(ctx, voiceGuildKey(guildID), func(st domain.VoiceState) bool {
 		return st.GuildID == guildID
 	})
 }
 
-// ListByChannel returns all active voice states belonging to channelID and prunes expired index entries.
+// ListByChannel liệt kê thành viên đang ở trong channelID và tự dọn mục stale hết hạn.
 func (s *VoiceStore) ListByChannel(ctx context.Context, channelID uuid.UUID) ([]domain.VoiceState, error) {
 	return s.listByIndex(ctx, voiceChannelKey(channelID), func(st domain.VoiceState) bool {
 		return st.ChannelID == channelID
 	})
 }
 
+// listByIndex đọc danh sách qua MGet, gỡ các ID hết hạn khỏi set index bằng SRem và sắp theo JoinedAt.
 func (s *VoiceStore) listByIndex(
 	ctx context.Context,
 	indexKey string,

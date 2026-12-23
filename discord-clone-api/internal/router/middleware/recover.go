@@ -9,7 +9,7 @@ import (
 	"github.com/truong/discord-clone-api/pkg/logger"
 )
 
-// Recover catches panics in HTTP handlers, logs the stack trace, and responds with HTTP 500 JSON.
+// Recover bắt panic trong HTTP handler, ghi stack trace và trả JSON 500 nếu header chưa ghi.
 func Recover(baseLogger *slog.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		defer func() {

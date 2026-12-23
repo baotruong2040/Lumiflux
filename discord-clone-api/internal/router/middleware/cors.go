@@ -6,7 +6,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// CORS applies strict origin matching for allowed Web and Tauri desktop origins.
+// CORS đối chiếu chính xác Origin nằm trong danh sách Web và Tauri desktop cho phép, xử lý preflight OPTIONS.
 func CORS(allowedOrigins []string) gin.HandlerFunc {
 	allowed := make(map[string]struct{}, len(allowedOrigins))
 	for _, origin := range allowedOrigins {
